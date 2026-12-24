@@ -10,6 +10,10 @@
 -export([paths_are_looked_up_like_includes/1]).
 -export([embed_false_reads_at_run_time/1]).
 -export([bad_files_are_compile_errors/1]).
+-export([native_file_names_are_found/1]).
+
+%% Called in a peer node.
+-export([compile/4]).
 
 all() ->
     [{group, transform}].
@@ -22,7 +26,8 @@ groups() ->
             non_literal_paths_read_at_run_time,
             paths_are_looked_up_like_includes,
             embed_false_reads_at_run_time,
-            bad_files_are_compile_errors
+            bad_files_are_compile_errors,
+            native_file_names_are_found
         ]}
     ].
 
@@ -45,7 +50,7 @@ literal_paths_are_converted_at_compile_time(Config) when is_list(Config) ->
         ])
     ),
     ok = file:delete(File),
-    #{html := Html} = Expected,
+    #{content := #{s := [Html]}} = Expected,
     ?assertEqual(Html, Mod:html()),
     ?assertEqual(#{title => ~"São", order => 2, draft => true}, Mod:props()),
     ?assertEqual([Expected], Mod:load()),
@@ -155,6 +160,29 @@ bad_files_are_compile_errors(Config) when is_list(Config) ->
             )
         end
      || Opts <- [[], [{arizona_markdown, #{embed => false}}]]
+    ].
+
+%% `LC_ALL=C` makes the file name encoding Latin-1; a binary path names the same file.
+native_file_names_are_found(Config) when is_list(Config) ->
+    Dir = dir(Config, ~"native"),
+    _ = write(Dir, ~"é.md", ~"one\n"),
+    Body = page([
+        ~"html() -> arizona_markdown:html(~\"é.md\").\n",
+        ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], []}).\n"
+    ]),
+    [
+        begin
+            {ok, Peer, _Node} = peer:start(#{
+                connection => standard_io, args => ["-pa" | code:get_path()] ++ [Flag]
+            }),
+            ?assertMatch(
+                {ok, md_native, _Beam, []},
+                peer:call(Peer, ?MODULE, compile, [Dir, md_native, Body, []]),
+                Flag
+            ),
+            ok = peer:stop(Peer)
+        end
+     || Flag <- ["+fnl", "+fnu"]
     ].
 
 %% --------------------------------------------------------------------

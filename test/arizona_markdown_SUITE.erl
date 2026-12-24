@@ -23,6 +23,7 @@
 -export([delimiters_may_end_in_blanks/1]).
 -export([a_leading_rule_is_no_front_matter/1]).
 -export([markdown_errors_name_the_file/1]).
+-export([content_updates_in_a_live_page/1]).
 
 all() ->
     [{group, markdown}].
@@ -48,14 +49,15 @@ groups() ->
             loads_a_static_collection,
             delimiters_may_end_in_blanks,
             a_leading_rule_is_no_front_matter,
-            markdown_errors_name_the_file
+            markdown_errors_name_the_file,
+            content_updates_in_a_live_page
         ]}
     ].
 
 load_returns_props_and_html(Config) when is_list(Config) ->
     File = write(Config, ~"load.md", ~"---\ntitle: Getting started\norder: 1\n---\n\nHi *you*.\n"),
     ?assertEqual(
-        #{title => ~"Getting started", order => 1, html => ~"<p>Hi <em>you</em>.</p>"},
+        #{title => ~"Getting started", order => 1, content => content(~"<p>Hi <em>you</em>.</p>")},
         arizona_markdown:load(File)
     ),
     ?assertEqual(
@@ -65,7 +67,9 @@ load_returns_props_and_html(Config) when is_list(Config) ->
 file_without_front_matter(Config) when is_list(Config) ->
     File = write(Config, ~"plain.md", ~"Hi.\n\n---\n\na: b\n"),
     ?assertEqual(#{}, arizona_markdown:props(File)),
-    ?assertEqual(#{html => ~"<p>Hi.</p>\n<hr>\n<p>a: b</p>"}, arizona_markdown:load(File)).
+    ?assertEqual(
+        #{content => content(~"<p>Hi.</p>\n<hr>\n<p>a: b</p>")}, arizona_markdown:load(File)
+    ).
 
 props_and_html_read_their_part(Config) when is_list(Config) ->
     File = write(Config, ~"parts.md", ~"---\ntitle: T\n---\nBody\n"),
@@ -125,10 +129,12 @@ values_keep_their_type(Config) when is_list(Config) ->
 %% Files saved on Windows.
 crlf_and_bom_files(Config) when is_list(Config) ->
     File = write(Config, ~"crlf.md", <<16#EF, 16#BB, 16#BF, "---\r\ntitle: T\r\n---\r\nBody\r\n">>),
-    ?assertEqual(#{title => ~"T", html => ~"<p>Body</p>"}, arizona_markdown:load(File)).
+    ?assertEqual(#{title => ~"T", content => content(~"<p>Body</p>")}, arizona_markdown:load(File)).
 
 skips_comments_and_blank_lines(Config) when is_list(Config) ->
-    ?assertEqual(#{a => 1, b => 2}, props(Config, ~"skip.md", ~"# note\n\na: 1  \n\t\nb:   2")).
+    ?assertEqual(
+        #{a => 1, b => 2}, props(Config, ~"skip.md", ~"# note\n\na: 1  \n\t\n  # a\tb\nb:   2")
+    ).
 
 %% Each of these is another value, or an error, to a YAML parser.
 refuses_what_yaml_reads_differently(Config) when is_list(Config) ->
@@ -188,6 +194,13 @@ refuses_what_yaml_reads_differently(Config) when is_list(Config) ->
             ~"2024-01-01",
             ~"2024-01-01T10:00:00Z",
             ~"=",
+            ~"<<",
+            ~"y",
+            ~"N",
+            ~".",
+            ~"._1",
+            ~"1:20.5",
+            ~"-1:30:00",
             ~"2024-01-01 10:00:00"
         ]
     ].
@@ -211,14 +224,17 @@ front_matter_errors_name_the_line(Config) when is_list(Config) ->
             {~"null: x", 2, {invalid_key, ~"null"}},
             {~"a: x\x{7}y", 2, control_character},
             {~"a:\tx", 2, control_character},
+            {~"a: x\t", 2, control_character},
+            {~"a: x\x{FEFF}y", 2, control_character},
+            {~"y: 1", 2, {invalid_key, ~"y"}},
             {~"a: \"x\ry\"", 2, control_character},
             {~"a: x\x{2028}y", 2, control_character},
             {<<(binary:copy(~"k", 256))/binary, ": x">>, 2, {invalid_key, binary:copy(~"k", 256)}}
         ]
     ],
-    Reserved = write(Config, ~"reserved.md", ~"---\nhtml: x\n---\n"),
+    Reserved = write(Config, ~"reserved.md", ~"---\ncontent: x\n---\n"),
     ?assertError(
-        {arizona_markdown, Reserved, {front_matter, reserved_html}},
+        {arizona_markdown, Reserved, {front_matter, reserved_content}},
         arizona_markdown:load(Reserved)
     ),
     Open = write(Config, ~"open.md", ~"---\ntitle: T\n"),
@@ -252,7 +268,7 @@ errors_are_explained(Config) when is_list(Config) ->
      || R <- [
             {read, enoent},
             not_utf8,
-            {front_matter, reserved_html},
+            {front_matter, reserved_content},
             {front_matter, missing_closing_delimiter},
             {front_matter, 2, control_character},
             {markdown, max_nesting},
@@ -303,6 +319,7 @@ headings_get_github_ids(Config) when is_list(Config) ->
     ## 🚀 Launch
     ## Launch 🚀
     ## x² and ½
+    ## Part Ⅳ
     ## a_b
     """
     ),
@@ -323,6 +340,7 @@ headings_get_github_ids(Config) when is_list(Config) ->
             ~"-launch",
             ~"launch-",
             ~"x-and-",
+            ~"part-ⅳ",
             ~"a_b"
         ],
         lists:append(Ids)
@@ -373,9 +391,9 @@ loads_a_static_collection(Config) when is_list(Config) ->
 %% Blanks an editor left after a `---` do not turn the front matter into content.
 delimiters_may_end_in_blanks(Config) when is_list(Config) ->
     File = write(Config, ~"blanks.md", ~"---  \ntitle: T\n---\t \r\nBody"),
-    ?assertEqual(#{title => ~"T", html => ~"<p>Body</p>"}, arizona_markdown:load(File)),
-    Empty = write(Config, ~"empty.md", ~"---\ntitle: T\n---"),
-    ?assertEqual(#{title => ~"T", html => <<>>}, arizona_markdown:load(Empty)).
+    ?assertEqual(#{title => ~"T", content => content(~"<p>Body</p>")}, arizona_markdown:load(File)),
+    Empty = write(Config, ~"empty.md", ~"---\ntitle: T\n--- "),
+    ?assertEqual(#{title => ~"T", content => content(<<>>)}, arizona_markdown:load(Empty)).
 
 %% The text between two rules would vanish from the page if `html/1` took it as front
 %% matter without decoding it.
@@ -393,9 +411,32 @@ markdown_errors_name_the_file(Config) when is_list(Config) ->
     File = write(Config, ~"deep.md", [binary:copy(~"> ", 150), ~"x\n"]),
     ?assertError({arizona_markdown, File, {markdown, max_nesting}}, arizona_markdown:html(File)).
 
+%% `content` is an ordinary binding: a live page ships a new file's markup, and keeps
+%% updating the slots around it.
+content_updates_in_a_live_page(Config) when is_list(Config) ->
+    One = arizona_markdown:load(write(Config, ~"one.md", ~"## One\n")),
+    Two = arizona_markdown:load(write(Config, ~"two.md", ~"## Two\n")),
+    {ok, Pid} = arizona_live:start_link(arizona_markdown_live_page, One, undefined, []),
+    {ok, ~"page", _Mounted} = arizona_live:mount(Pid),
+    {ok, Seen, [], _} = arizona_live:handle_event(Pid, ~"page", ~"seen", #{}),
+    ?assertMatch([[_Op, _Az, ~"1"]], Seen),
+    {ok, [[_, _, Shown]], [], _} = arizona_live:handle_event(Pid, ~"page", ~"show", Two),
+    ?assertEqual(~"<h2 id=\"two\">Two</h2>", markup(Shown)),
+    %% The same file again is no change.
+    ?assertMatch(
+        {ok, [], [], _}, arizona_live:handle_event(Pid, ~"page", ~"show", Two)
+    ).
+
 %% --------------------------------------------------------------------
 %% Helpers
 %% --------------------------------------------------------------------
+
+content(Html) ->
+    #{s => [Html], d => []}.
+
+%% A template on the wire is its statics and values, or already joined.
+markup(#{~"s" := Statics, ~"d" := []}) -> iolist_to_binary(Statics);
+markup(Html) -> iolist_to_binary(Html).
 
 props(Config, Name, Front) ->
     arizona_markdown:props(write(Config, Name, <<"---\n", Front/binary, "\n---\n">>)).

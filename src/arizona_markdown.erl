@@ -15,7 +15,7 @@ order: 1
 ```erlang
 1> arizona_markdown:load(~"priv/pages/docs/getting-started.md").
 #{title => ~"Getting started", order => 1,
-  html => ~"<h2 id=\"install\">Install</h2>"}
+  content => #{s => [~"<h2 id=\"install\">Install</h2>"], d => []}}
 ```
 
 `load/1` is a loader for an `arizona_static` collection, and
@@ -28,8 +28,8 @@ the module compiles (`arizona_markdown_transform`).
 CommonMark with GitHub's tables, strikethrough, task lists and bare links, plus
 `::: note` and `::: aside` blocks. A fenced block's language is the class
 `language-<name>` on its `code`. Every heading gets an `id` made from its text in
-GitHub's style, `-1`, `-2` and so on added to a repeated one; a heading with no
-letter or digit gets none.
+GitHub's style, `-1`, `-2` and so on added to a repeated one; a heading with
+nothing to make one of (`## 🎉`) gets none.
 
 HTML written in the markdown is shown as text, not rendered.
 
@@ -60,21 +60,35 @@ user uploads.
 -ignore_xref([load/1, props/1, html/1, format_error/2]).
 
 %% --------------------------------------------------------------------
+%% Types exports
+%% --------------------------------------------------------------------
+
+-export_type([content/0]).
+
+%% --------------------------------------------------------------------
+%% Types definitions
+%% --------------------------------------------------------------------
+
+%% An Arizona template with one static part and nothing to evaluate.
+-nominal content() :: #{s := [binary()], d := []}.
+
+%% --------------------------------------------------------------------
 %% API Functions
 %% --------------------------------------------------------------------
 
 -doc """
-Reads `File` into the bindings of its page: the front matter's props, and the
-body's HTML under `html`. Raises when the file cannot be read, or its front matter
-cannot be decoded or has an `html` key of its own.
+Reads `File` into the bindings of its page: the front matter's props, and the body
+under `content`, as a template that a content slot renders as it is
+(`{article, [], [?get(content)]}`). Raises when the file cannot be read, or its
+front matter cannot be decoded or has a `content` key of its own.
 """.
--spec load(File) -> #{html := binary(), atom() => binary() | integer() | boolean()} when
+-spec load(File) -> #{content := content(), atom() => binary() | integer() | boolean()} when
     File :: file:filename_all().
 load(File) ->
     {Front, Body} = read(File),
     case decode(File, Front) of
-        #{html := _} -> error_at(File, {front_matter, reserved_html});
-        Props -> Props#{html => to_html(File, Body)}
+        #{content := _} -> error_at(File, {front_matter, reserved_content});
+        Props -> Props#{content => #{s => [to_html(File, Body)], d => []}}
     end.
 
 -doc """
@@ -110,8 +124,8 @@ describe({read, Posix}) ->
     file:format_error(Posix);
 describe(not_utf8) ->
     "the file is not UTF-8";
-describe({front_matter, reserved_html}) ->
-    "the front matter has an `html` key, which holds the page's HTML; rename it";
+describe({front_matter, reserved_content}) ->
+    "the front matter has a `content` key, which holds the page's body; rename it";
 describe({front_matter, missing_closing_delimiter}) ->
     "the front matter opened by `---` on line 1 has no closing `---` line";
 describe({markdown, max_nesting}) ->
@@ -165,30 +179,35 @@ strip_bom(<<16#FEFF/utf8, Text/binary>>) -> Text;
 strip_bom(Text) -> Text.
 
 split_front(File, Text) ->
-    case next_line(Text) of
-        {~"---", Rest} -> take_front(File, Rest, []);
-        _NoFrontMatter -> {<<>>, Text}
+    {First, Rest} = next_line(Text),
+    case is_delimiter(First) of
+        true -> take_front(File, Rest, []);
+        false -> {<<>>, Text}
     end.
 
+take_front(File, none, _Lines) ->
+    error_at(File, {front_matter, missing_closing_delimiter});
 take_front(File, Text, Lines) ->
-    case next_line(Text) of
-        {~"---", Body} -> {iolist_to_binary(lists:join($\n, lists:reverse(Lines))), Body};
-        {_LastLine, none} -> error_at(File, {front_matter, missing_closing_delimiter});
-        {Line, Rest} -> take_front(File, Rest, [Line | Lines])
+    {Line, Rest} = next_line(Text),
+    case {is_delimiter(Line), Rest} of
+        {true, none} -> {join_lines(Lines), <<>>};
+        {true, Body} -> {join_lines(Lines), Body};
+        {false, _More} -> take_front(File, Rest, [Line | Lines])
     end.
 
-%% A line without its trailing blanks, which an editor may leave after a `---`, and what
-%% follows it. A `---` that ends the file closes the front matter of an empty body.
+join_lines(Reversed) ->
+    iolist_to_binary(lists:join($\n, lists:reverse(Reversed))).
+
+%% The text after the line, `none` when the line ends the file.
 next_line(Text) ->
     case binary:split(Text, ~"\n") of
-        [Line, Rest] ->
-            {string:trim(Line, trailing, " \t\r"), Rest};
-        [Line] ->
-            case string:trim(Line, trailing, " \t\r") of
-                ~"---" -> {~"---", <<>>};
-                Last -> {Last, none}
-            end
+        [Line, Rest] -> {Line, Rest};
+        [Line] -> {Line, none}
     end.
+
+%% An editor may leave blanks after the `---`.
+is_delimiter(Line) ->
+    string:trim(Line, trailing, " \t\r") =:= ~"---".
 
 decode(File, Front) ->
     case arizona_markdown_front_matter:decode(Front) of
@@ -206,6 +225,7 @@ error_at(File, Reason) ->
 to_html(File, Body) ->
     case markdownz:to_binary_bounded(Body, config()) of
         {ok, Html} -> Html;
+        {error, parser_crash, Details} -> error_at(File, {markdown, {parser_crash, Details}});
         {error, Reason, _Details} -> error_at(File, {markdown, Reason})
     end.
 

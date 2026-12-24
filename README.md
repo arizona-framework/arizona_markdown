@@ -43,9 +43,10 @@ Add `arizona` to your deps.
 ```erlang
 1> arizona_markdown:load(~"priv/pages/docs/getting-started.md").
 #{title => ~"Getting started", order => 1,
-  html => ~"<h2 id=\"install\">Install</h2>\n<p>Add <code>arizona</code> to your deps.</p>"}
+  content => #{s => [~"<h2 id=\"install\">Install</h2>\n<p>Add <code>arizona</code> to your deps.</p>"], d => []}}
 ```
 
+`content` is the body as an Arizona template, so a slot renders it as markup with no `?raw`.
 `arizona_markdown:props/1` reads only the front matter, and `arizona_markdown:html/1` only the
 body.
 
@@ -67,15 +68,19 @@ The page mounts with the bindings `load/1` returned, plus its own `path` and the
 whole collection. Its layout gets what `mount/1` keeps, so a `<title>` reads `?get(title)`:
 
 ```erlang
-mount(#{title := Title, html := Html, pages := Pages}) ->
-    {#{id => ~"docs", title => Title, html => Html, pages => Pages}, #{}}.
+mount(#{title := Title, content := Content, pages := Pages}) ->
+    {#{id => ~"docs", title => Title, content => Content, pages => Pages}, #{}}.
 
 render(Bindings) ->
     ?html({main, [{id, ?get(id)}], [
         {h1, [], [?get(title)]},
-        {article, [], [?raw(?get(html))]}
+        {article, [], [?get(content)]}
     ]}).
 ```
+
+`?inner_content` is where a layout puts the page; `content` is where a page puts the file. Do not
+use `?inner_content` in the page itself: Arizona compiles a template holding it as a layout, which
+renders once and never updates.
 
 ## One file in a template
 

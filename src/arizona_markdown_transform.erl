@@ -115,13 +115,14 @@ transform_call({call, Anno, Function, Args0}, State0) ->
     {Args, State} = transform(Args0, State0),
     {{call, Anno, Function, Args}, State}.
 
-%% `"path"` and `~"path"` (or its plain `<<"path">>`).
+%% `"path"`, `~"path"` and `<<"path">>`, as the value each is at run time: a binary holds
+%% the name's bytes, whatever encoding the node reads file names in.
 literal_path({string, _, Path}) ->
     {ok, Path};
-literal_path({bin, _, [{bin_element, _, {string, _, Path}, default, Type}]}) when
-    Type =:= default; Type =:= [utf8]
-->
-    {ok, Path};
+literal_path({bin, _, [{bin_element, _, {string, _, Path}, default, [utf8]}]}) ->
+    {ok, unicode:characters_to_binary(Path)};
+literal_path({bin, _, [{bin_element, _, {string, _, Path}, default, default}]}) ->
+    {ok, <<<<Byte>> || Byte <- Path>>};
 literal_path(_Expr) ->
     error.
 
@@ -131,7 +132,7 @@ convert(Function, Path, {call, _, Remote, _} = Call, Anno, State) ->
         Value when State#state.embed ->
             {abstract(Value, Anno), State};
         _Value ->
-            {{call, Anno, Remote, [abstract(unicode:characters_to_binary(File), Anno)]}, State}
+            {{call, Anno, Remote, [abstract_file(File, Anno)]}, State}
     catch
         error:{arizona_markdown, _, _} = Reason ->
             Error = {State#state.file, [{erl_anno:location(Anno), ?MODULE, Reason}]},
@@ -149,6 +150,10 @@ find(Path, #state{file = Source, include_path = IncludePath}) ->
         false -> Path
     end.
 
+%% A string stays one: which bytes it names depends on the node that reads the file.
+abstract_file(File, Anno) when is_list(File) -> {string, Anno, File};
+abstract_file(File, Anno) -> abstract(File, Anno).
+
 %% Text is written as `~"..."` compiles, code points under `/utf8`: as raw bytes, a
 %% non-ASCII literal is what Arizona's transform warns of (`latin1_binary_literal`).
 abstract(Text, Anno) when is_binary(Text) ->
@@ -159,5 +164,7 @@ abstract(Map, Anno) when is_map(Map) ->
         {map_field_assoc, Anno, {atom, Anno, Key}, abstract(Value, Anno)}
      || Key := Value <- Map
     ]};
+abstract(List, Anno) when is_list(List) ->
+    lists:foldr(fun(E, Tail) -> {cons, Anno, abstract(E, Anno), Tail} end, {nil, Anno}, List);
 abstract(Value, Anno) ->
     erl_parse:abstract(Value, Anno).

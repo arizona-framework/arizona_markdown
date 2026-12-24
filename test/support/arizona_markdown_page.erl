@@ -6,8 +6,8 @@
 -export([render/1]).
 
 -spec mount(az:bindings()) -> az:mount_ret().
-mount(#{title := Title, html := Html, pages := Pages}) ->
-    {#{id => ~"page", title => Title, html => Html, pages => Pages}, #{}}.
+mount(#{title := Title, content := Content, pages := Pages}) ->
+    {#{id => ~"page", title => Title, content => Content, pages => Pages}, #{}}.
 
 -spec render(az:bindings()) -> az:template().
 render(Bindings) ->
@@ -20,6 +20,6 @@ render(Bindings) ->
                 )
             ]},
             {h1, [], [?get(title)]},
-            {article, [], [?raw(?get(html))]}
+            {article, [], [?get(content)]}
         ]}
     ).

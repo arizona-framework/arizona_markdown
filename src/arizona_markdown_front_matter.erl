@@ -11,7 +11,7 @@ refused, never taken as text, so a file means the same to any other YAML tool.
   `True`, `1.2`, `007`, `2026-01-31`, a value holding `: ` or ` #`, or one starting
   with a character YAML gives a meaning. A quoted value is always text, and holds no
   quote of its own kind and no backslash.
-- Blank lines and `#` comment lines are skipped.
+- Blank lines and `#` comment lines are skipped. A tab beside a key or value is refused.
 """.
 
 %% --------------------------------------------------------------------
@@ -65,7 +65,7 @@ decode(Source) ->
 decode_lines([], _Number, Props) ->
     {ok, Props};
 decode_lines([Line | Rest], Number, Props) ->
-    case decode_printable(string:trim(Line, trailing, " \t\r")) of
+    case decode_line(string:trim(Line, trailing, " \r")) of
         skip ->
             decode_lines(Rest, Number + 1, Props);
         {ok, Key, _Value} when is_map_key(Key, Props) ->
@@ -76,21 +76,23 @@ decode_lines([Line | Rest], Number, Props) ->
             {error, {Number, Reason}}
     end.
 
-%% YAML refuses these, or ends the line at one (CR, NEL, U+2028, U+2029). A tab only some
-%% parsers take.
-decode_printable(Line) ->
+%% YAML refuses these characters, or ends the line at one (CR, NEL, U+2028, U+2029). A tab
+%% beside a value only some parsers take.
+decode_line(Line) ->
     Refused =
-        ~"[\\x{0}-\\x{1F}\\x{7F}-\\x{9F}\\x{2028}\\x{2029}\\x{FEFF}\\x{FFFE}\\x{FFFF}]",
-    case re:run(Line, Refused, [unicode, {capture, none}]) of
-        match -> {error, control_character};
-        nomatch -> decode_line(Line)
+        ~"[\\x{0}-\\x{8}\\x{A}-\\x{1F}\\x{7F}-\\x{9F}\\x{2028}\\x{2029}\\x{FEFF}\\x{FFFE}\\x{FFFF}]",
+    maybe
+        nomatch ?= re:run(Line, Refused, [unicode, {capture, none}]),
+        %% Blank or a comment, indented or not.
+        {content, nomatch} ?= {content, re:run(Line, ~"^[ \\t]*(?:#|\\z)", [{capture, none}])},
+        nomatch ?= binary:match(Line, ~"\t"),
+        decode_content(Line)
+    else
+        {content, match} -> skip;
+        _Found -> {error, control_character}
     end.
 
-decode_line(<<>>) ->
-    skip;
-decode_line(<<"#", _Comment/binary>>) ->
-    skip;
-decode_line(Line) ->
+decode_content(Line) ->
     %% YAML needs the space: `a:b` is one scalar.
     case re:run(Line, ~"^([^:]*):(?: +(.*))?$", [{capture, all_but_first, binary}]) of
         {match, [Name]} -> decode_pair(Name, <<>>);
@@ -145,12 +147,12 @@ is_yaml_typed(Text) ->
     Typed =
         ~"""
     ^(?:
-        ~ | null | true | false | yes | no | on | off
+        ~ | null | true | false | yes | no | on | off | y | n
       | [-+]? 0b [01_]+
       | [-+]? 0x [0-9a-f_]+
       | [-+]? 0o [0-7_]+
       | [-+]? [0-9][0-9_]* (?: : [0-5]?[0-9] )+ (?: \. [0-9_]* )?
-      | [-+]? (?: [0-9][0-9_]* (?: \. [0-9_]* )? | \. [0-9][0-9_]* ) (?: e [-+]? [0-9]+ )?
+      | [-+]? (?: [0-9][0-9_]* (?: \. [0-9_]* )? | \. [0-9_]* ) (?: e [-+]? [0-9]+ )?
       | [-+]? \. inf
       | \. nan
       | [0-9]{4} - [0-9]{1,2} - [0-9]{1,2} (?: (?: t | [ \t]+ ) [0-9] .* )?
