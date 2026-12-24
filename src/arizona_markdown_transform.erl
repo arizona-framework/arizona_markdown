@@ -9,7 +9,9 @@ time. Any other argument leaves the call as written.
 
 A relative path is looked up as `-include` looks up a file: beside the module's
 source, then in the compiler's include path, which under rebar3 has the
-application's own directory (`~"priv/pages/about.md"`). A file that is missing or
+application's own directory (`~"priv/pages/about.md"`). With the compiler's
+`deterministic` option the source's directory is unknown, so name the file from the
+include path. A file that is missing or
 does not load is a compile error at the call.
 
 With `{arizona_markdown, #{embed => false}}` in the compile options the call stays,
@@ -84,6 +86,10 @@ transform_form({attribute, _, file, {File, _Line}} = Form, State) ->
 transform_form({function, Anno, Name, Arity, Clauses0}, State0) ->
     {Clauses, State} = transform(Clauses0, State0),
     {{function, Anno, Name, Arity, Clauses}, State};
+%% A record's default is an expression too, built where the record is.
+transform_form({attribute, Anno, record, {Name, Fields0}}, State0) ->
+    {Fields, State} = transform(Fields0, State0),
+    {{attribute, Anno, record, {Name, Fields}}, State};
 transform_form(Form, State) ->
     {Form, State}.
 
@@ -109,13 +115,14 @@ transform_call({call, Anno, Function, Args0}, State0) ->
     {Args, State} = transform(Args0, State0),
     {{call, Anno, Function, Args}, State}.
 
-%% `"path"` and `~"path"` (or its plain `<<"path">>`).
+%% `"path"`, `~"path"` and `<<"path">>`, as the value each is at run time: a binary holds
+%% the name's bytes, whatever encoding the node reads file names in.
 literal_path({string, _, Path}) ->
     {ok, Path};
-literal_path({bin, _, [{bin_element, _, {string, _, Path}, default, Type}]}) when
-    Type =:= default; Type =:= [utf8]
-->
-    {ok, Path};
+literal_path({bin, _, [{bin_element, _, {string, _, Path}, default, [utf8]}]}) ->
+    {ok, unicode:characters_to_binary(Path)};
+literal_path({bin, _, [{bin_element, _, {string, _, Path}, default, default}]}) ->
+    {ok, <<<<Byte>> || Byte <- Path>>};
 literal_path(_Expr) ->
     error.
 
@@ -125,7 +132,7 @@ convert(Function, Path, {call, _, Remote, _} = Call, Anno, State) ->
         Value when State#state.embed ->
             {abstract(Value, Anno), State};
         _Value ->
-            {{call, Anno, Remote, [abstract(unicode:characters_to_binary(File), Anno)]}, State}
+            {{call, Anno, Remote, [abstract_file(File, Anno)]}, State}
     catch
         error:{arizona_markdown, _, _} = Reason ->
             Error = {State#state.file, [{erl_anno:location(Anno), ?MODULE, Reason}]},
@@ -143,6 +150,12 @@ find(Path, #state{file = Source, include_path = IncludePath}) ->
         false -> Path
     end.
 
+%% A string stays one: which bytes it names depends on the node that reads the file.
+abstract_file(File, Anno) when is_list(File) -> {string, Anno, File};
+abstract_file(File, Anno) ->
+    Bytes = [{bin_element, Anno, {integer, Anno, B}, default, default} || <<B>> <= File],
+    {bin, Anno, Bytes}.
+
 %% Text is written as `~"..."` compiles, code points under `/utf8`: as raw bytes, a
 %% non-ASCII literal is what Arizona's transform warns of (`latin1_binary_literal`).
 abstract(Text, Anno) when is_binary(Text) ->
@@ -153,5 +166,7 @@ abstract(Map, Anno) when is_map(Map) ->
         {map_field_assoc, Anno, {atom, Anno, Key}, abstract(Value, Anno)}
      || Key := Value <- Map
     ]};
+abstract(List, Anno) when is_list(List) ->
+    lists:foldr(fun(E, Tail) -> {cons, Anno, abstract(E, Anno), Tail} end, {nil, Anno}, List);
 abstract(Value, Anno) ->
     erl_parse:abstract(Value, Anno).

@@ -15,7 +15,7 @@ order: 1
 ```erlang
 1> arizona_markdown:load(~"priv/pages/docs/getting-started.md").
 #{title => ~"Getting started", order => 1,
-  html => ~"<h2 id=\"install\">Install</h2>"}
+  content => #{s => [~"<h2 id=\"install\">Install</h2>"], d => []}}
 ```
 
 `load/1` is a loader for an `arizona_static` collection, and
@@ -27,8 +27,9 @@ the module compiles (`arizona_markdown_transform`).
 
 CommonMark with GitHub's tables, strikethrough, task lists and bare links, plus
 `::: note` and `::: aside` blocks. A fenced block's language is the class
-`language-<name>` on its `code`. Every heading gets an `id` made from its text as
-GitHub makes it, `-1`, `-2` and so on added to a repeated one.
+`language-<name>` on its `code`. Every heading gets an `id` made from its text in
+GitHub's style, `-1`, `-2` and so on added to a repeated one; a heading with
+nothing to make one of (`## 🎉`) gets none.
 
 HTML written in the markdown is shown as text, not rendered.
 
@@ -59,21 +60,39 @@ user uploads.
 -ignore_xref([load/1, props/1, html/1, format_error/2]).
 
 %% --------------------------------------------------------------------
+%% Types exports
+%% --------------------------------------------------------------------
+
+-export_type([page/0]).
+-export_type([content/0]).
+
+%% --------------------------------------------------------------------
+%% Types definitions
+%% --------------------------------------------------------------------
+
+%% The bindings of a file's page: its props, and its body.
+-nominal page() :: #{content := content(), atom() => arizona_markdown_front_matter:value()}.
+
+%% An Arizona template with one static part and nothing to evaluate.
+-nominal content() :: #{s := [binary()], d := []}.
+
+%% --------------------------------------------------------------------
 %% API Functions
 %% --------------------------------------------------------------------
 
 -doc """
-Reads `File` into the bindings of its page: the front matter's props, and the
-body's HTML under `html`. Raises when the file cannot be read, or its front matter
-cannot be decoded or has an `html` key of its own.
+Reads `File` into the bindings of its page: the front matter's props, and the body
+under `content`, as a template that a content slot renders as it is
+(`{article, [], [?get(content)]}`). Raises when the file cannot be read, or its
+front matter cannot be decoded or has a `content` key of its own.
 """.
--spec load(File) -> #{html := binary(), atom() => binary() | integer() | boolean()} when
+-spec load(File) -> page() when
     File :: file:filename_all().
 load(File) ->
     {Front, Body} = read(File),
     case decode(File, Front) of
-        #{html := _} -> error_at(File, {front_matter, reserved_html});
-        Props -> Props#{html => to_html(Body)}
+        #{content := _} -> error_at(File, {front_matter, reserved_content});
+        Props -> Props#{content => #{s => [to_html(File, Body)], d => []}}
     end.
 
 -doc """
@@ -86,13 +105,15 @@ props(File) ->
     decode(File, Front).
 
 -doc """
-Reads the body of `File` as HTML, its front matter left out.
+Reads the body of `File` as HTML, its front matter left out. The front matter must
+still decode: a file that opens with a `---` rule is not mistaken for one.
 """.
 -spec html(File) -> binary() when
     File :: file:filename_all().
 html(File) ->
-    {_Front, Body} = read(File),
-    to_html(Body).
+    {Front, Body} = read(File),
+    _Props = decode(File, Front),
+    to_html(File, Body).
 
 %% --------------------------------------------------------------------
 %% Error formatting
@@ -107,20 +128,28 @@ describe({read, Posix}) ->
     file:format_error(Posix);
 describe(not_utf8) ->
     "the file is not UTF-8";
-describe({front_matter, reserved_html}) ->
-    "the front matter has an `html` key, which holds the page's HTML; rename it";
+describe({front_matter, reserved_content}) ->
+    "the front matter has a `content` key, which holds the page's body; rename it";
 describe({front_matter, missing_closing_delimiter}) ->
     "the front matter opened by `---` on line 1 has no closing `---` line";
-describe({front_matter, too_large}) ->
-    "the front matter is too large";
+describe({markdown, max_nesting}) ->
+    "the markdown nests lists and quotes too deeply";
+describe({markdown, timeout}) ->
+    "the markdown took too long to convert; look for a run of nested `[` brackets";
+describe({markdown, Reason}) ->
+    io_lib:format("the markdown could not be converted: ~tp", [Reason]);
 describe({front_matter, Line, Reason}) ->
     io_lib:format("line ~b: ~ts", [Line, describe_line(Reason)]).
 
 describe_line(not_key_value) ->
     "expected `key: value`";
+describe_line(control_character) ->
+    "a tab, another control character or an unusual line break, which not every YAML parser "
+    "allows";
 describe_line({invalid_key, Name}) ->
     io_lib:format(
-        "`~ts` is no key: use lowercase letters, digits and underscores, starting with a letter",
+        "`~ts` is no key: use lowercase letters, digits and underscores, starting with a letter, "
+        "and no word YAML reads as a value (`on`, `yes`, `null`)",
         [Name]
     );
 describe_line({duplicate_key, Key}) ->
@@ -129,7 +158,7 @@ describe_line({missing_value, Key}) ->
     io_lib:format("`~ts` has no value; leave the key out, or write \"\" for empty text", [Key]);
 describe_line({unsupported_value, Key, Text}) ->
     io_lib:format(
-        "the value of `~ts` is YAML that is not supported here: ~ts. Quote it to have it as text "
+        "the value of `~ts` is not text to every YAML parser: ~ts. Quote it to have it as text "
         "(a quoted value holds no quote of its own kind and no backslash)",
         [Key, Text]
     ).
@@ -146,18 +175,43 @@ read(File) ->
 
 split(File, Bin) ->
     case unicode:characters_to_binary(Bin) of
-        Bin ->
-            case markdownz:split_document(Bin) of
-                {ok, #{front_matter := undefined, content := Body}} ->
-                    {<<>>, Body};
-                {ok, #{front_matter := #{source := Front}, content := Body}} ->
-                    {Front, Body};
-                {error, invalid_front_matter, #{reason := Reason}} ->
-                    error_at(File, {front_matter, Reason})
-            end;
-        _Invalid ->
-            error_at(File, not_utf8)
+        Bin -> split_front(File, strip_bom(Bin));
+        _Invalid -> error_at(File, not_utf8)
     end.
+
+strip_bom(<<16#FEFF/utf8, Text/binary>>) -> Text;
+strip_bom(Text) -> Text.
+
+split_front(File, Text) ->
+    {First, Rest} = next_line(Text),
+    case is_delimiter(First) of
+        true -> take_front(File, Rest, []);
+        false -> {<<>>, Text}
+    end.
+
+take_front(File, none, _Lines) ->
+    error_at(File, {front_matter, missing_closing_delimiter});
+take_front(File, Text, Lines) ->
+    {Line, Rest} = next_line(Text),
+    case {is_delimiter(Line), Rest} of
+        {true, none} -> {join_lines(Lines), <<>>};
+        {true, Body} -> {join_lines(Lines), Body};
+        {false, _More} -> take_front(File, Rest, [Line | Lines])
+    end.
+
+join_lines(Reversed) ->
+    iolist_to_binary(lists:join($\n, lists:reverse(Reversed))).
+
+%% The text after the line, `none` when the line ends the file.
+next_line(Text) ->
+    case binary:split(Text, ~"\n") of
+        [Line, Rest] -> {Line, Rest};
+        [Line] -> {Line, none}
+    end.
+
+%% An editor may leave blanks after the `---`.
+is_delimiter(Line) ->
+    string:trim(Line, trailing, " \t\r") =:= ~"---".
 
 decode(File, Front) ->
     case arizona_markdown_front_matter:decode(Front) of
@@ -172,8 +226,12 @@ decode(File, Front) ->
 error_at(File, Reason) ->
     erlang:error({arizona_markdown, File, Reason}, none, [{error_info, #{module => ?MODULE}}]).
 
-to_html(Body) ->
-    markdownz:to_binary(Body, config()).
+to_html(File, Body) ->
+    case markdownz:to_binary_bounded(Body, config()) of
+        {ok, Html} -> Html;
+        {error, parser_crash, Details} -> error_at(File, {markdown, {parser_crash, Details}});
+        {error, Reason, _Details} -> error_at(File, {markdown, Reason})
+    end.
 
 %% Subscript and superscript are off: their `~x~` and `^x^` are no GitHub markdown,
 %% and would rewrite prose about Erlang's sigils.
@@ -185,7 +243,10 @@ config() ->
         code_style => commonmark,
         table_class => undefined,
         table_role => undefined,
-        max_input_bytes => infinity
+        max_input_bytes => infinity,
+        max_parse_heap_words => infinity,
+        %% Nested `[` brackets take the parser exponential time.
+        parse_timeout => 30_000
     }),
     markdownz:add_rule(
         Config, core, 'after', task_lists, {heading_ids, fun heading_ids/2}
@@ -198,9 +259,16 @@ heading_ids(Tree, State) ->
 mark_nodes(Nodes, Seen) ->
     lists:mapfoldl(fun mark_node/2, Seen, Nodes).
 
-mark_node({<<"h", Level>> = Tag, Attrs, Children}, Seen0) when Level >= $1, Level =< $6 ->
-    {Id, Seen} = unique(slug(text(Children)), Seen0),
-    {{Tag, [{~"id", Id} | Attrs], Children}, Seen};
+mark_node({<<"h", Level>> = Tag, Attrs, Children} = Heading, Seen0) when
+    Level >= $1, Level =< $6
+->
+    case slug(text(Children)) of
+        <<>> ->
+            {Heading, Seen0};
+        Slug ->
+            {Id, Seen} = unique(Slug, Seen0),
+            {{Tag, [{~"id", Id} | Attrs], Children}, Seen}
+    end;
 mark_node({Tag, Attrs, Children}, Seen0) ->
     {Marked, Seen} = mark_nodes(Children, Seen0),
     {{Tag, Attrs, Marked}, Seen};
@@ -214,11 +282,18 @@ node_text(Text) when is_binary(Text) -> Text;
 node_text({_Tag, _Attrs, Children}) -> text(Children);
 node_text(_Node) -> <<>>.
 
+%% The characters GitHub keeps: letters, marks, digits, connectors, `-` and the space,
+%% which becomes a `-` even where a dropped character leaves one at an end.
 slug(Text) ->
-    Kept = re:replace(string:lowercase(Text), ~"[^\\p{L}\\p{M}\\p{N}_ -]", <<>>, [
-        global, unicode, {return, binary}
-    ]),
-    binary:replace(string:trim(Kept), ~" ", ~"-", [global]).
+    Kept = re:replace(
+        string:lowercase(Text), ~"[^\\p{L}\\p{M}\\p{Nd}\\p{Nl}\\p{Pc} -]", <<>>, [
+            global, unicode, {return, binary}
+        ]
+    ),
+    case re:run(Kept, ~"[^ -]", [{capture, none}]) of
+        match -> binary:replace(Kept, ~" ", ~"-", [global]);
+        nomatch -> <<>>
+    end.
 
 %% A suffixed id may itself be taken (`# A`, `# A-1`, `# A`), so count on past it.
 unique(Slug, Seen) when is_map_key(Slug, Seen) ->

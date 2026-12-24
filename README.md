@@ -43,9 +43,10 @@ Add `arizona` to your deps.
 ```erlang
 1> arizona_markdown:load(~"priv/pages/docs/getting-started.md").
 #{title => ~"Getting started", order => 1,
-  html => ~"<h2 id=\"install\">Install</h2>\n<p>Add <code>arizona</code> to your deps.</p>"}
+  content => #{s => [~"<h2 id=\"install\">Install</h2>\n<p>Add <code>arizona</code> to your deps.</p>"], d => []}}
 ```
 
+`content` is the body as an Arizona template, so a slot renders it as markup with no `?raw`.
 `arizona_markdown:props/1` reads only the front matter, and `arizona_markdown:html/1` only the
 body.
 
@@ -67,15 +68,19 @@ The page mounts with the bindings `load/1` returned, plus its own `path` and the
 whole collection. Its layout gets what `mount/1` keeps, so a `<title>` reads `?get(title)`:
 
 ```erlang
-mount(#{title := Title, html := Html, pages := Pages}) ->
-    {#{id => ~"docs", title => Title, html => Html, pages => Pages}, #{}}.
+mount(#{title := Title, content := Content, pages := Pages}) ->
+    {#{id => ~"docs", title => Title, content => Content, pages => Pages}, #{}}.
 
 render(Bindings) ->
     ?html({main, [{id, ?get(id)}], [
         {h1, [], [?get(title)]},
-        {article, [], [?raw(?get(html))]}
+        {article, [], [?get(content)]}
     ]}).
 ```
+
+`?inner_content` is where a layout puts the page; `content` is where a page puts the file. Do not
+use `?inner_content` in the page itself: Arizona compiles a template holding it as a layout, which
+renders once and never updates.
 
 ## One file in a template
 
@@ -155,11 +160,14 @@ taken as text.
 | `title: Getting started` | `~"Getting started"` |
 | `order: 1` | `1` |
 | `draft: true` | `true` |
-| `version: "1"` | `~"1"` |
+| `version: "1.2"` | `~"1.2"` |
 | `title: "Forms: the basics"` | `~"Forms: the basics"` |
 
-A key is lowercase letters, digits and underscores. Lists, nested values and multi-line text are
-not supported. Keys become atoms, so load only files you ship, never ones a user uploads.
+Quote whatever some YAML version reads as other than text: `"yes"`, `"True"`, `"1.2"`,
+`"2026-01-31"`. A key is lowercase letters, digits and underscores. In a collection, `path` and
+`pages` are the collection's own and replace a prop of that name. Lists, nested values and
+multi-line text are not supported. Keys become atoms, so load only files you ship, never ones a
+user uploads.
 
 ## Markdown
 
@@ -168,7 +176,7 @@ CommonMark, with:
 - GitHub's tables, strikethrough, task lists and bare links
 - `::: note` and `::: aside` blocks
 - a `language-<name>` class on the `code` of a fenced block, for a highlighter
-- an `id` on every heading, made from its text as GitHub makes it
+- an `id` on every heading, made from its text in GitHub's style
 
 HTML written in the markdown is shown as text, not rendered.
 

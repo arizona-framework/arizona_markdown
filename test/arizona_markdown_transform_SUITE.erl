@@ -10,6 +10,11 @@
 -export([paths_are_looked_up_like_includes/1]).
 -export([embed_false_reads_at_run_time/1]).
 -export([bad_files_are_compile_errors/1]).
+-export([native_file_names_are_found/1]).
+-export([literal_paths_keep_their_bytes/1]).
+
+%% Called in a peer node.
+-export([compile/4]).
 
 all() ->
     [{group, transform}].
@@ -22,7 +27,9 @@ groups() ->
             non_literal_paths_read_at_run_time,
             paths_are_looked_up_like_includes,
             embed_false_reads_at_run_time,
-            bad_files_are_compile_errors
+            bad_files_are_compile_errors,
+            native_file_names_are_found,
+            literal_paths_keep_their_bytes
         ]}
     ].
 
@@ -38,15 +45,18 @@ literal_paths_are_converted_at_compile_time(Config) when is_list(Config) ->
         page([
             ~"html() -> arizona_markdown:html(~\"a.md\").\n",
             ~"props() -> arizona_markdown:props(\"a.md\").\n",
+            ~"-record(page, {body = arizona_markdown:html(\"a.md\") :: binary()}).\n",
+            ~"record() -> #page{}.\n",
             ~"load() -> fun() -> [arizona_markdown:load(<<\"a.md\">>)] end().\n",
             ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], [?markdown(~\"a.md\")]}).\n"
         ])
     ),
     ok = file:delete(File),
-    #{html := Html} = Expected,
+    #{content := #{s := [Html]}} = Expected,
     ?assertEqual(Html, Mod:html()),
     ?assertEqual(#{title => ~"São", order => 2, draft => true}, Mod:props()),
     ?assertEqual([Expected], Mod:load()),
+    ?assertEqual({page, Html}, Mod:record()),
     ?assertMatch({_, _}, binary:match(render(Mod, #{}), Html)).
 
 %% After Arizona's own transform ran, the call sits inside a compiled slot.
@@ -128,7 +138,7 @@ bad_files_are_compile_errors(Config) when is_list(Config) ->
     _ = write(Dir, ~"bad.md", ~"---\ntitle\n---\n"),
     Body = page([
         ~"a() -> arizona_markdown:html(\"gone.md\").\n",
-        ~"b() -> arizona_markdown:props(~\"bad.md\").\n",
+        ~"b() -> arizona_markdown:html(~\"bad.md\").\n",
         ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], []}).\n"
     ]),
     [
@@ -152,6 +162,53 @@ bad_files_are_compile_errors(Config) when is_list(Config) ->
             )
         end
      || Opts <- [[], [{arizona_markdown, #{embed => false}}]]
+    ].
+
+%% Each literal names the bytes it holds at run time, valid UTF-8 or not, whether the
+%% file is embedded or read later.
+literal_paths_keep_their_bytes(Config) when is_list(Config) ->
+    Dir = dir(Config, ~"bytes"),
+    Latin1 = <<"p", 16#E1, "gina.md">>,
+    ok = file:write_file(filename:join(Dir, Latin1), ~"latin1\n"),
+    _ = write(Dir, ~"página.md", ~"utf8\n"),
+    Body = page([
+        ~"bytes() -> arizona_markdown:html(<<\"página.md\">>).\n",
+        ~"text() -> arizona_markdown:html(~\"página.md\").\n",
+        ~"string() -> arizona_markdown:html(\"página.md\").\n",
+        ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], []}).\n"
+    ]),
+    [
+        begin
+            Mod = compile_load(Dir, Name, Body, [{arizona_markdown, #{embed => Embed}}]),
+            ?assertEqual(
+                [~"<p>latin1</p>", ~"<p>utf8</p>", ~"<p>utf8</p>"],
+                [Mod:bytes(), Mod:text(), Mod:string()]
+            )
+        end
+     || {Name, Embed} <:- [{md_bytes_embed, true}, {md_bytes_read, false}]
+    ].
+
+%% `LC_ALL=C` makes the file name encoding Latin-1; a binary path names the same file.
+native_file_names_are_found(Config) when is_list(Config) ->
+    Dir = dir(Config, ~"native"),
+    _ = write(Dir, ~"é.md", ~"one\n"),
+    Body = page([
+        ~"html() -> arizona_markdown:html(~\"é.md\").\n",
+        ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], []}).\n"
+    ]),
+    [
+        begin
+            {ok, Peer, _Node} = peer:start(#{
+                connection => standard_io, args => ["-pa" | code:get_path()] ++ [Flag]
+            }),
+            ?assertMatch(
+                {ok, md_native, _Beam, []},
+                peer:call(Peer, ?MODULE, compile, [Dir, md_native, Body, []]),
+                Flag
+            ),
+            ok = peer:stop(Peer)
+        end
+     || Flag <- ["+fnl", "+fnu"]
     ].
 
 %% --------------------------------------------------------------------
