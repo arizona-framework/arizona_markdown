@@ -160,8 +160,9 @@ taken as text.
 
 Quote whatever some YAML version reads as other than text: `"yes"`, `"True"`, `"1.2"`,
 `"2026-01-31"`. A key is lowercase letters, digits and underscores. In a collection, `path` and
-`pages` are the collection's own and replace a prop of that name. Lists, nested values and multi-line text are
-not supported. Keys become atoms, so load only files you ship, never ones a user uploads.
+`pages` are the collection's own and replace a prop of that name. Lists, nested values and
+multi-line text are not supported. Keys become atoms, so load only files you ship, never ones a
+user uploads.
 
 ## Markdown
 
