@@ -75,7 +75,42 @@ render(Bindings) ->
     ?html({article, [{id, ?get(id)}], [?markdown(?get(file))]}).
 ```
 
-The file is read and converted each time the slot renders.
+A path known only at run time, as here, is read and converted each time the slot renders.
+
+### Converted at compile time
+
+A literal path is converted as the module compiles, so rendering reads and parses nothing, and
+the file need not ship with the release:
+
+```erlang
+{article, [], [?markdown(~"priv/pages/about.md")]}
+```
+
+So are `arizona_markdown:html/1`, `props/1` and `load/1` called with a literal path in a module
+including the header. The path is looked up as `-include` looks up a file: beside the source,
+then in the include path, which under rebar3 has the application's directory with its `priv`. A
+missing file, or front matter that cannot be read, is a compile error at the call.
+
+**rebar3 does not know the module depends on the file**: after an edit it keeps the old HTML
+until something else recompiles the module. Two settings cover it.
+
+For builds, a `rebar.config.script` that changes a compile option along with the pages, which
+recompiles the application's modules:
+
+```erlang
+Pages = [file:read_file(File) || File <- filelib:wildcard("priv/pages/**/*.md")],
+{erl_opts, Opts} = lists:keyfind(erl_opts, 1, CONFIG),
+lists:keystore(erl_opts, 1, CONFIG, {erl_opts, [{d, 'PAGES', erlang:phash2(Pages)} | Opts]}).
+```
+
+For development, a profile that keeps reading the file at run time, so an edit shows on the next
+render:
+
+```erlang
+{profiles, [{dev, [{erl_opts, [{arizona_markdown, #{embed => false}}]}]}]}.
+```
+
+A static site's collection needs neither: it reads its files on every build.
 
 ## Front matter
 
