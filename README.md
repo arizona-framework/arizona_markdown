@@ -1,0 +1,110 @@
+# arizona_markdown
+
+Markdown pages for [Arizona](https://github.com/arizona-framework/arizona): the front matter of
+a `.md` file becomes the page's bindings, and its body becomes HTML.
+
+## Installation
+
+```erlang
+{deps, [
+    {arizona_markdown, {git, "https://github.com/arizona-framework/arizona_markdown.git", {branch, "main"}}}
+]}.
+```
+
+Requires OTP 28.
+
+## A page
+
+```markdown
+---
+title: Getting started
+order: 1
+---
+
+## Install
+
+Add `arizona` to your deps.
+```
+
+```erlang
+1> arizona_markdown:load(~"priv/pages/docs/getting-started.md").
+#{title => ~"Getting started", order => 1,
+  html => ~"<h2 id=\"install\">Install</h2>\n<p>Add <code>arizona</code> to your deps.</p>"}
+```
+
+`arizona_markdown:props/1` reads only the front matter, and `arizona_markdown:html/1` only the
+body.
+
+## A static site
+
+`load/1` is a loader for an `arizona_static` collection, which renders one page per file:
+
+```erlang
+arizona_static:generate(~"dist", [
+    {docs_page, #{
+        dir => {priv_dir, my_app, ~"pages"},
+        match => ~"docs/**/*.md",
+        load => {arizona_markdown, load}
+    }, #{layouts => [{docs_layout, render}]}}
+]).
+```
+
+The page mounts with the bindings `load/1` returned, plus its own `path` and the `pages` of the
+whole collection. Its layout gets what `mount/1` keeps, so a `<title>` reads `?get(title)`:
+
+```erlang
+mount(#{title := Title, html := Html, pages := Pages}) ->
+    {#{id => ~"docs", title => Title, html => Html, pages => Pages}, #{}}.
+
+render(Bindings) ->
+    ?html({main, [{id, ?get(id)}], [
+        {h1, [], [?get(title)]},
+        {article, [], [?raw(?get(html))]}
+    ]}).
+```
+
+## One file in a template
+
+Include the header beside Arizona's, and `?markdown(File)` is the file's HTML:
+
+```erlang
+-include_lib("arizona/include/arizona_stateful.hrl").
+-include_lib("arizona_markdown/include/arizona_markdown.hrl").
+
+render(Bindings) ->
+    ?html({article, [{id, ?get(id)}], [?markdown(?get(file))]}).
+```
+
+The file is read and converted each time the slot renders.
+
+## Front matter
+
+Flat `key: value` lines between two `---` lines, the first one opening the file. It is a subset
+of YAML: anything YAML reads differently is an error naming the file and line, never silently
+taken as text.
+
+| Written | Binding |
+| --- | --- |
+| `title: Getting started` | `~"Getting started"` |
+| `order: 1` | `1` |
+| `draft: true` | `true` |
+| `version: "1"` | `~"1"` |
+| `title: "Forms: the basics"` | `~"Forms: the basics"` |
+
+A key is lowercase letters, digits and underscores. Lists, nested values and multi-line text are
+not supported. Keys become atoms, so load only files you ship, never ones a user uploads.
+
+## Markdown
+
+CommonMark, parsed by [markdownz](https://github.com/zotonic/markdownz), with:
+
+- GitHub's tables, strikethrough, task lists and bare links
+- `::: note` and `::: aside` blocks
+- a `language-<name>` class on the `code` of a fenced block, for a highlighter
+- an `id` on every heading, made from its text as GitHub makes it
+
+HTML written in the markdown is shown as text, not rendered.
+
+## License
+
+Apache-2.0, see [LICENSE.md](LICENSE.md).

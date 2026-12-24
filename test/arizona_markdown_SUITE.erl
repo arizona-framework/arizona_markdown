@@ -1,0 +1,326 @@
+-module(arizona_markdown_SUITE).
+-include_lib("stdlib/include/assert.hrl").
+
+-export([all/0]).
+-export([groups/0]).
+
+-export([load_returns_props_and_html/1]).
+-export([file_without_front_matter/1]).
+-export([props_and_html_read_their_part/1]).
+-export([values_keep_their_type/1]).
+-export([crlf_and_bom_files/1]).
+-export([skips_comments_and_blank_lines/1]).
+-export([refuses_what_yaml_reads_differently/1]).
+-export([front_matter_errors_name_the_line/1]).
+-export([unreadable_files_raise/1]).
+-export([errors_are_explained/1]).
+-export([github_markdown/1]).
+-export([erlang_text_is_left_alone/1]).
+-export([html_in_markdown_is_text/1]).
+-export([headings_get_github_ids/1]).
+-export([macro_splices_the_file/1]).
+-export([loads_a_static_collection/1]).
+
+all() ->
+    [{group, markdown}].
+
+groups() ->
+    [
+        {markdown, [parallel], [
+            load_returns_props_and_html,
+            file_without_front_matter,
+            props_and_html_read_their_part,
+            values_keep_their_type,
+            crlf_and_bom_files,
+            skips_comments_and_blank_lines,
+            refuses_what_yaml_reads_differently,
+            front_matter_errors_name_the_line,
+            unreadable_files_raise,
+            errors_are_explained,
+            github_markdown,
+            erlang_text_is_left_alone,
+            html_in_markdown_is_text,
+            headings_get_github_ids,
+            macro_splices_the_file,
+            loads_a_static_collection
+        ]}
+    ].
+
+load_returns_props_and_html(Config) when is_list(Config) ->
+    File = write(Config, ~"load.md", ~"---\ntitle: Getting started\norder: 1\n---\n\nHi *you*.\n"),
+    ?assertEqual(
+        #{title => ~"Getting started", order => 1, html => ~"<p>Hi <em>you</em>.</p>"},
+        arizona_markdown:load(File)
+    ),
+    ?assertEqual(
+        arizona_markdown:load(File), arizona_markdown:load(unicode:characters_to_list(File))
+    ).
+
+file_without_front_matter(Config) when is_list(Config) ->
+    File = write(Config, ~"plain.md", ~"Hi.\n\n---\n\na: b\n"),
+    ?assertEqual(#{}, arizona_markdown:props(File)),
+    ?assertEqual(#{html => ~"<p>Hi.</p>\n<hr>\n<p>a: b</p>"}, arizona_markdown:load(File)).
+
+props_and_html_read_their_part(Config) when is_list(Config) ->
+    File = write(Config, ~"parts.md", ~"---\ntitle: T\n---\nBody\n"),
+    ?assertEqual(#{title => ~"T"}, arizona_markdown:props(File)),
+    ?assertEqual(~"<p>Body</p>", arizona_markdown:html(File)).
+
+values_keep_their_type(Config) when is_list(Config) ->
+    ?assertEqual(
+        #{
+            int => 10,
+            negative => -3,
+            zero => 0,
+            yes => true,
+            no => false,
+            quoted_int => ~"10",
+            quoted_true => ~"true",
+            single => ~"a: b # c",
+            double => ~"it's",
+            empty => ~"",
+            version => ~"1.2",
+            octal => ~"007",
+            url => ~"https://x.y/a#b",
+            accents => ~"São Tomé",
+            dashed => ~"-x"
+        },
+        props(
+            Config,
+            "types.md",
+            ~"""
+        int: 10
+        negative: -3
+        zero: 0
+        yes: true
+        no: false
+        quoted_int: "10"
+        quoted_true: 'true'
+        single: 'a: b # c'
+        double: "it's"
+        empty: ""
+        version: 1.2
+        octal: 007
+        url: https://x.y/a#b
+        accents: São Tomé
+        dashed: -x
+        """
+        )
+    ).
+
+%% Files saved on Windows.
+crlf_and_bom_files(Config) when is_list(Config) ->
+    File = write(Config, ~"crlf.md", <<16#EF, 16#BB, 16#BF, "---\r\ntitle: T\r\n---\r\nBody\r\n">>),
+    ?assertEqual(#{title => ~"T", html => ~"<p>Body</p>"}, arizona_markdown:load(File)).
+
+skips_comments_and_blank_lines(Config) when is_list(Config) ->
+    ?assertEqual(#{a => 1, b => 2}, props(Config, ~"skip.md", ~"# note\n\na: 1  \n\t\nb:   2")).
+
+%% Each of these is another value, or an error, to a YAML parser.
+refuses_what_yaml_reads_differently(Config) when is_list(Config) ->
+    [
+        ?assertError(
+            {arizona_markdown, _, {front_matter, 2, {unsupported_value, a, Value}}},
+            props(Config, ~"yaml.md", <<"a: ", Value/binary>>),
+            Value
+        )
+     || Value <- [
+            ~"[x, y]",
+            ~"{x: y}",
+            ~"|",
+            ~">",
+            ~"&x",
+            ~"*x",
+            ~"!x",
+            ~"%x",
+            ~"@x",
+            ~"`x`",
+            ~"- x",
+            ~"? x",
+            ~"~",
+            ~"null",
+            ~"text # comment",
+            ~"text: more",
+            ~"text:",
+            ~"\"open",
+            ~"\"",
+            ~"'it''s'",
+            ~"\"a\\n\"",
+            ~"\"a\" b"
+        ]
+    ].
+
+front_matter_errors_name_the_line(Config) when is_list(Config) ->
+    [
+        ?assertError(
+            {arizona_markdown, _, {front_matter, Line, Reason}},
+            props(Config, ~"lines.md", Front),
+            Front
+        )
+     || {Front, Line, Reason} <:- [
+            {~"just text", 2, not_key_value},
+            {~"a: 1\nb:2", 3, not_key_value},
+            {~"a: 1\n\n  nested: 2", 4, {invalid_key, ~"  nested"}},
+            {~"Title: T", 2, {invalid_key, ~"Title"}},
+            {~"a: 1\na: 2", 3, {duplicate_key, a}},
+            {~"a:", 2, {missing_value, a}},
+            {~"a:   ", 2, {missing_value, a}}
+        ]
+    ],
+    Reserved = write(Config, ~"reserved.md", ~"---\nhtml: x\n---\n"),
+    ?assertError(
+        {arizona_markdown, Reserved, {front_matter, reserved_html}},
+        arizona_markdown:load(Reserved)
+    ),
+    Open = write(Config, ~"open.md", ~"---\ntitle: T\n"),
+    ?assertError(
+        {arizona_markdown, Open, {front_matter, missing_closing_delimiter}},
+        arizona_markdown:load(Open)
+    ).
+
+unreadable_files_raise(Config) when is_list(Config) ->
+    Missing = path(Config, ~"missing.md"),
+    ?assertError({arizona_markdown, Missing, {read, enoent}}, arizona_markdown:load(Missing)),
+    Latin1 = write(Config, ~"latin1.md", <<"caf", 233>>),
+    ?assertError({arizona_markdown, Latin1, not_utf8}, arizona_markdown:html(Latin1)).
+
+%% The shell and a crash report print the explanation, file and line included.
+errors_are_explained(Config) when is_list(Config) ->
+    File = write(Config, ~"explained.md", ~"---\ntitle: a: b\n---\n"),
+    try arizona_markdown:load(File) of
+        Loaded -> ct:fail({loaded, Loaded})
+    catch
+        error:Reason:Stacktrace ->
+            Text = unicode:characters_to_binary(
+                erl_error:format_exception(error, Reason, Stacktrace)
+            ),
+            ?assertMatch({_, _}, binary:match(Text, ~"explained.md: line 2: the value of `title`"))
+    end,
+    [
+        ?assertMatch(
+            #{general := [_ | _]}, arizona_markdown:format_error({arizona_markdown, "f.md", R}, [])
+        )
+     || R <- [
+            {read, enoent},
+            not_utf8,
+            {front_matter, reserved_html},
+            {front_matter, missing_closing_delimiter},
+            {front_matter, too_large},
+            {front_matter, 2, not_key_value},
+            {front_matter, 2, {invalid_key, ~"A"}},
+            {front_matter, 2, {duplicate_key, a}},
+            {front_matter, 2, {missing_value, a}}
+        ]
+    ].
+
+github_markdown(Config) when is_list(Config) ->
+    ?assertEqual(
+        <<"<pre><code class=\"language-erlang\">",
+            "f(&quot;a&quot;) -&gt; &lt;&lt;1&gt;&gt;.\n</code></pre>">>,
+        html(Config, ~"fence.md", ~"```erlang\nf(\"a\") -> <<1>>.\n```\n")
+    ),
+    Table = html(Config, ~"table.md", ~"| a | b |\n|---|---|\n| 1 | `x` |\n"),
+    ?assertMatch(<<"<table><thead>", _/binary>>, Table),
+    ?assertMatch({_, _}, binary:match(Table, ~"<td><code>x</code></td>")),
+    ?assertEqual(~"<p><del>no</del></p>", html(Config, ~"del.md", ~"~~no~~")).
+
+%% `~x~` and `^x^` stay text: both are common in prose about Erlang.
+erlang_text_is_left_alone(Config) when is_list(Config) ->
+    ?assertEqual(
+        ~"<p>Use ~b or ~s, x^2^ ...</p>", html(Config, ~"sigils.md", ~"Use ~b or ~s, x^2^ ...")
+    ).
+
+html_in_markdown_is_text(Config) when is_list(Config) ->
+    Html = html(Config, ~"raw.md", ~"<script>x</script>\n\na <b>b</b> [l](javascript:x)\n"),
+    ?assertEqual(nomatch, re:run(Html, ~"<script|<b>|href=\"javascript")).
+
+headings_get_github_ids(Config) when is_list(Config) ->
+    Html = html(
+        Config,
+        "ids.md",
+        ~"""
+    # The `mount/1` callback
+    ## Setup
+    ## Setup-1
+    ## Setup
+    ### What's *new*?
+    #### Início rápido
+
+    > ## Quoted
+    """
+    ),
+    {match, Ids} = re:run(Html, ~"<h[1-6] id=\"([^\"]*)\"", [
+        global, {capture, all_but_first, binary}
+    ]),
+    ?assertEqual(
+        [
+            ~"the-mount1-callback",
+            ~"setup",
+            ~"setup-1",
+            ~"setup-2",
+            ~"whats-new",
+            ~"início-rápido",
+            ~"quoted"
+        ],
+        lists:append(Ids)
+    ).
+
+macro_splices_the_file(Config) when is_list(Config) ->
+    File = write(Config, ~"macro.md", ~"---\ntitle: A & B\n---\n## Hi\n"),
+    Html = iolist_to_binary(
+        arizona_render:render_view_to_iolist(arizona_markdown_macro_page, #{
+            bindings => #{file => File}, layouts => [{arizona_markdown_layout, render}]
+        })
+    ),
+    ?assertMatch({_, _}, binary:match(Html, ~"<title>A &amp; B</title>")),
+    ?assertMatch({_, _}, binary:match(Html, ~"<h2 id=\"hi\">Hi</h2>")).
+
+%% The whole path: markdown files to a site, the front matter in the layout and in
+%% every page's navigation.
+loads_a_static_collection(Config) when is_list(Config) ->
+    ok = file:make_dir(path(Config, ~"docs")),
+    _ = write(Config, ~"docs/index.md", ~"---\ntitle: Docs\n---\n## Welcome\n"),
+    _ = write(Config, ~"docs/forms.md", ~"---\ntitle: Forms\n---\n## Submit\n"),
+    _ = write(Config, ~"docs/bad.md", ~"---\ntitle\n---\n"),
+    {[Forms, Index], [{BadSpec, Failure}]} = arizona_static:generate(path(Config, ~"site"), [
+        {arizona_markdown_page,
+            #{
+                dir => proplists:get_value(priv_dir, Config),
+                match => ~"docs/*.md",
+                load => {arizona_markdown, load}
+            },
+            #{layouts => [{arizona_markdown_layout, render}]}}
+    ]),
+    ?assertMatch({arizona_markdown_page, ~"docs/bad/index.html", _}, BadSpec),
+    ?assertMatch({error, {arizona_markdown, _, {front_matter, 2, not_key_value}}, _}, Failure),
+    {ok, FormsHtml} = file:read_file(Forms),
+    {ok, IndexHtml} = file:read_file(Index),
+    [
+        ?assertMatch({_, _}, binary:match(Html, Part), Part)
+     || {Html, Part} <:- [
+            {FormsHtml, ~"<title>Forms</title>"},
+            {FormsHtml, ~"<h2 id=\"submit\">Submit</h2>"},
+            {FormsHtml, ~"href=\"/docs/\""},
+            {IndexHtml, ~"<title>Docs</title>"},
+            {IndexHtml, ~"<h2 id=\"welcome\">Welcome</h2>"},
+            {IndexHtml, ~"href=\"/docs/forms/\""}
+        ]
+    ].
+
+%% --------------------------------------------------------------------
+%% Helpers
+%% --------------------------------------------------------------------
+
+props(Config, Name, Front) ->
+    arizona_markdown:props(write(Config, Name, <<"---\n", Front/binary, "\n---\n">>)).
+
+html(Config, Name, Markdown) ->
+    arizona_markdown:html(write(Config, Name, Markdown)).
+
+path(Config, Name) ->
+    filename:join(proplists:get_value(priv_dir, Config), Name).
+
+write(Config, Name, Content) ->
+    File = path(Config, Name),
+    ok = file:write_file(File, Content),
+    File.

@@ -1,0 +1,19 @@
+{application, arizona_markdown, [
+    {description, "Markdown pages with front matter for Arizona"},
+    {vsn, semver},
+    {registered, []},
+    {applications, [
+        kernel,
+        stdlib,
+        markdownz
+    ]},
+    {env, []},
+    {modules, []},
+    {licenses, ["Apache-2.0"]},
+    {links, [
+        {"GitHub", "https://github.com/arizona-framework/arizona_markdown"},
+        {"Docs", "https://hexdocs.pm/arizona_markdown"},
+        {"Issues", "https://github.com/arizona-framework/arizona_markdown/issues"},
+        {"Arizona", "https://github.com/arizona-framework/arizona"}
+    ]}
+]}.

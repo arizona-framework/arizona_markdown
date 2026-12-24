@@ -1,0 +1,8 @@
+{"1.2.0",
+[{<<"markdownz">>,{pkg,<<"markdownz">>,<<"1.1.0">>},0}]}.
+[
+{pkg_hash,[
+ {<<"markdownz">>, <<"40AA68FA0AF198FDBF658F6D8B9A011F5CCEFA6FBCB2DA2C526FA4AD3F8A4F5F">>}]},
+{pkg_hash_ext,[
+ {<<"markdownz">>, <<"D1F6EE189D4361378C97D9ADF392297282F5A81DA00F1ECFB98CBFACD1A0608F">>}]}
+].
