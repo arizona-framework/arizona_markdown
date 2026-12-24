@@ -152,7 +152,9 @@ find(Path, #state{file = Source, include_path = IncludePath}) ->
 
 %% A string stays one: which bytes it names depends on the node that reads the file.
 abstract_file(File, Anno) when is_list(File) -> {string, Anno, File};
-abstract_file(File, Anno) -> abstract(File, Anno).
+abstract_file(File, Anno) ->
+    Bytes = [{bin_element, Anno, {integer, Anno, B}, default, default} || <<B>> <= File],
+    {bin, Anno, Bytes}.
 
 %% Text is written as `~"..."` compiles, code points under `/utf8`: as raw bytes, a
 %% non-ASCII literal is what Arizona's transform warns of (`latin1_binary_literal`).

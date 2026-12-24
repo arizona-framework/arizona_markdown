@@ -11,6 +11,7 @@
 -export([embed_false_reads_at_run_time/1]).
 -export([bad_files_are_compile_errors/1]).
 -export([native_file_names_are_found/1]).
+-export([literal_paths_keep_their_bytes/1]).
 
 %% Called in a peer node.
 -export([compile/4]).
@@ -27,7 +28,8 @@ groups() ->
             paths_are_looked_up_like_includes,
             embed_false_reads_at_run_time,
             bad_files_are_compile_errors,
-            native_file_names_are_found
+            native_file_names_are_found,
+            literal_paths_keep_their_bytes
         ]}
     ].
 
@@ -160,6 +162,30 @@ bad_files_are_compile_errors(Config) when is_list(Config) ->
             )
         end
      || Opts <- [[], [{arizona_markdown, #{embed => false}}]]
+    ].
+
+%% Each literal names the bytes it holds at run time, valid UTF-8 or not, whether the
+%% file is embedded or read later.
+literal_paths_keep_their_bytes(Config) when is_list(Config) ->
+    Dir = dir(Config, ~"bytes"),
+    Latin1 = <<"p", 16#E1, "gina.md">>,
+    ok = file:write_file(filename:join(Dir, Latin1), ~"latin1\n"),
+    _ = write(Dir, ~"página.md", ~"utf8\n"),
+    Body = page([
+        ~"bytes() -> arizona_markdown:html(<<\"página.md\">>).\n",
+        ~"text() -> arizona_markdown:html(~\"página.md\").\n",
+        ~"string() -> arizona_markdown:html(\"página.md\").\n",
+        ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], []}).\n"
+    ]),
+    [
+        begin
+            Mod = compile_load(Dir, Name, Body, [{arizona_markdown, #{embed => Embed}}]),
+            ?assertEqual(
+                [~"<p>latin1</p>", ~"<p>utf8</p>", ~"<p>utf8</p>"],
+                [Mod:bytes(), Mod:text(), Mod:string()]
+            )
+        end
+     || {Name, Embed} <:- [{md_bytes_embed, true}, {md_bytes_read, false}]
     ].
 
 %% `LC_ALL=C` makes the file name encoding Latin-1; a binary path names the same file.

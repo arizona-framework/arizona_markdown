@@ -420,8 +420,11 @@ content_updates_in_a_live_page(Config) when is_list(Config) ->
     {ok, ~"page", _Mounted} = arizona_live:mount(Pid),
     {ok, Seen, [], _} = arizona_live:handle_event(Pid, ~"page", ~"seen", #{}),
     ?assertMatch([[_Op, _Az, ~"1"]], Seen),
-    {ok, [[_, _, Shown]], [], _} = arizona_live:handle_event(Pid, ~"page", ~"show", Two),
-    ?assertEqual(~"<h2 id=\"two\">Two</h2>", markup(Shown)),
+    %% Tagged as markup: the client writes a bare string as text.
+    ?assertMatch(
+        {ok, [[_, _, #{~"raw" := ~"<h2 id=\"two\">Two</h2>"}]], [], _},
+        arizona_live:handle_event(Pid, ~"page", ~"show", Two)
+    ),
     %% The same file again is no change.
     ?assertMatch(
         {ok, [], [], _}, arizona_live:handle_event(Pid, ~"page", ~"show", Two)
@@ -433,10 +436,6 @@ content_updates_in_a_live_page(Config) when is_list(Config) ->
 
 content(Html) ->
     #{s => [Html], d => []}.
-
-%% A template on the wire is its statics and values, or already joined.
-markup(#{~"s" := Statics, ~"d" := []}) -> iolist_to_binary(Statics);
-markup(Html) -> iolist_to_binary(Html).
 
 props(Config, Name, Front) ->
     arizona_markdown:props(write(Config, Name, <<"---\n", Front/binary, "\n---\n">>)).
