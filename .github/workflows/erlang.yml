@@ -1,9 +1,9 @@
 ---
-# Erlang CI.
-# - Check: format, lint, xref, hank and dialyzer, on the OTP / rebar3 pinned in
-#   `.tool-versions`.
-# - Test: the Common Test suites on every OTP release the package supports
-#   (rebar.config's minimum_otp_vsn and up; keep the list in step with it).
+# Erlang CI/CD workflow
+#
+# Job dependency structure:
+# - cache-erlang: Standalone, caches Erlang build artifacts
+# - check/test/artifacts: Depend on cache-erlang only
 name: Erlang
 
 "on":
@@ -24,8 +24,74 @@ permissions:
   contents: read
 
 jobs:
+  cache-erlang:
+    name: Cache Erlang
+
+    runs-on: ubuntu-26.04
+
+    outputs:
+      build-cache-key: ${{ steps.set-build-key.outputs.key }}
+      build-cache-prefix: ${{ steps.set-build-key.outputs.prefix }}
+      rebar-cache-key: ${{ steps.set-rebar-key.outputs.key }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24
+        id: setup-beam
+        with:
+          version-type: strict
+          version-file: .tool-versions
+
+      - name: Set build cache key
+        id: set-build-key
+        run: |
+          os="${{ runner.os }}"
+          otp="${{ steps.setup-beam.outputs.otp-version }}"
+          cfg_hash="${{ hashFiles('rebar.config') }}"
+          lock_hash="${{ hashFiles('rebar.lock') }}"
+          # The test profile's arizona is a git dep on a branch, which rebar3 never
+          # refetches once in _build, so a new arizona commit must miss the cache.
+          # The branch is the one rebar.config names.
+          arizona=$(git ls-remote https://github.com/arizona-framework/arizona.git refs/heads/feat/static-collections | cut -f1)
+          prefix="_build-${os}-otp-${otp}-cfg-${cfg_hash}-arizona-${arizona}-"
+          echo "prefix=${prefix}" >> "${GITHUB_OUTPUT}"
+          echo "key=${prefix}lock-${lock_hash}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set rebar cache key
+        id: set-rebar-key
+        run: |
+          echo "key=\
+          rebar3-\
+          ${{ runner.os }}-\
+          otp-${{ steps.setup-beam.outputs.otp-version }}-\
+          rebar3-${{ steps.setup-beam.outputs.rebar3-version }}-\
+          config-${{ hashFiles('rebar.config') }}" \
+          >> "${GITHUB_OUTPUT}"
+
+      - name: Cache _build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build
+          key: ${{ steps.set-build-key.outputs.key }}
+          restore-keys: ${{ steps.set-build-key.outputs.prefix }}
+
+      - name: Cache rebar3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ steps.set-rebar-key.outputs.key }}
+          restore-keys: |
+            rebar3-${{ runner.os }}-otp-${{ steps.setup-beam.outputs.otp-version }}-
+            rebar3-${{ runner.os }}-
+
+      - name: Compile
+        run: make compile-test
+
   check:
     name: Check
+
+    needs: cache-erlang
 
     runs-on: ubuntu-26.04
 
@@ -38,21 +104,72 @@ jobs:
           version-type: strict
           version-file: .tool-versions
 
-      - name: Restore rebar3 cache
+      - name: Restore _build cache
+        id: restore-build-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cache/rebar3
-            _build
-          key: "rebar3-${{ runner.os }}-otp-${{ steps.setup-beam.outputs.otp-version }}-\
-            ${{ hashFiles('rebar.config', 'rebar.lock') }}"
+          path: _build
+          key: ${{ needs.cache-erlang.outputs.build-cache-key }}
+          restore-keys: ${{ needs.cache-erlang.outputs.build-cache-prefix }}
+
+      - name: Restore rebar3 cache
+        id: restore-rebar3-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ needs.cache-erlang.outputs.rebar-cache-key }}
           restore-keys: |
             rebar3-${{ runner.os }}-otp-${{ steps.setup-beam.outputs.otp-version }}-
+            rebar3-${{ runner.os }}-
 
-      - name: Check
-        run: make check
+      - name: Check code
+        run: make check-erl
+
+      - name: Generate docs
+        run: make doc-erl
 
   test:
+    name: Test
+
+    needs: cache-erlang
+
+    runs-on: ubuntu-26.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24
+        id: setup-beam
+        with:
+          version-type: strict
+          version-file: .tool-versions
+
+      - name: Restore _build cache
+        id: restore-build-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build
+          key: ${{ needs.cache-erlang.outputs.build-cache-key }}
+          restore-keys: ${{ needs.cache-erlang.outputs.build-cache-prefix }}
+
+      - name: Restore rebar3 cache
+        id: restore-rebar3-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ needs.cache-erlang.outputs.rebar-cache-key }}
+          restore-keys: |
+            rebar3-${{ runner.os }}-otp-${{ steps.setup-beam.outputs.otp-version }}-
+            rebar3-${{ runner.os }}-
+
+      - name: Test
+        run: make cover
+
+  test-otp:
+    # The other jobs run the .tool-versions OTP (the newest supported). This one
+    # runs every older release rebar.config's minimum_otp_vsn admits, so syntax or
+    # an API newer than the minimum fails here instead of on a user's build. Keep
+    # the list in step with minimum_otp_vsn.
     name: Test (OTP ${{ matrix.otp }})
 
     runs-on: ubuntu-26.04
@@ -60,15 +177,66 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        otp: ["28", "29"]
+        otp: ["28"]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24
+        id: setup-beam
         with:
           otp-version: ${{ matrix.otp }}
-          rebar3-version: "3"
+          rebar3-version: "3.28.1"
+
+      # No _build cache: the test profile's arizona is a git dep on a branch,
+      # which rebar3 never refetches once in _build.
+      - name: Cache rebar3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rebar3
+          key: "\
+            rebar3-${{ runner.os }}-otp-${{ steps.setup-beam.outputs.otp-version }}-\
+            config-${{ hashFiles('rebar.config') }}"
+          restore-keys: rebar3-${{ runner.os }}-otp-${{ steps.setup-beam.outputs.otp-version }}-
 
       - name: Test
-        run: rebar3 ct
+        run: make test-erl
+
+  artifacts:
+    name: Verify artifacts
+
+    needs: cache-erlang
+
+    runs-on: ubuntu-26.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24
+        id: setup-beam
+        with:
+          version-type: strict
+          version-file: .tool-versions
+
+      - name: Restore _build cache
+        id: restore-build-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build
+          key: ${{ needs.cache-erlang.outputs.build-cache-key }}
+          restore-keys: ${{ needs.cache-erlang.outputs.build-cache-prefix }}
+
+      - name: Restore rebar3 cache
+        id: restore-rebar3-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ needs.cache-erlang.outputs.rebar-cache-key }}
+          restore-keys: |
+            rebar3-${{ runner.os }}-otp-${{ steps.setup-beam.outputs.otp-version }}-
+            rebar3-${{ runner.os }}-
+
+      - name: Check if build left artifacts
+        run: |
+          rebar3 compile
+          git diff --exit-code
