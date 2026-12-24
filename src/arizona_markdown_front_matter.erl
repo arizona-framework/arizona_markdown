@@ -80,7 +80,7 @@ decode_lines([Line | Rest], Number, Props) ->
 %% beside a value only some parsers take.
 decode_line(Line) ->
     Refused =
-        ~"[\\x{0}-\\x{8}\\x{A}-\\x{1F}\\x{7F}-\\x{9F}\\x{2028}\\x{2029}\\x{FEFF}\\x{FFFE}\\x{FFFF}]",
+        ~"[\\x{0}-\\x{8}\\n-\\x{1F}\\x{7F}-\\x{9F}\\x{2028}\\x{2029}\\x{FEFF}\\x{FFFE}-\\x{FFFF}]",
     maybe
         nomatch ?= re:run(Line, Refused, [unicode, {capture, none}]),
         %% Blank or a comment, indented or not.
