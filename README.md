@@ -110,6 +110,24 @@ render:
 {profiles, [{dev, [{erl_opts, [{arizona_markdown, #{embed => false}}]}]}]}.
 ```
 
+To have open pages refresh on an edit too, add a rule for the files to Arizona's dev reloader (it
+needs a watcher, such as `arizona_watcher_fs`, in the same profile). `reload_erl/1` compiles
+nothing for a `.md` file and remounts every open page, which reads the file again:
+
+```erlang
+{reloader, #{
+    enabled => true,
+    watcher => arizona_watcher_fs,
+    rules => [
+        #{
+            directory => "priv/pages",
+            patterns => [".*\\.md$"],
+            callback => fun arizona_reloader:reload_erl/1
+        }
+    ]
+}}
+```
+
 A static site's collection needs neither: it reads its files on every build.
 
 ## Front matter
