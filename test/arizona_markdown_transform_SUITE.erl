@@ -38,6 +38,8 @@ literal_paths_are_converted_at_compile_time(Config) when is_list(Config) ->
         page([
             ~"html() -> arizona_markdown:html(~\"a.md\").\n",
             ~"props() -> arizona_markdown:props(\"a.md\").\n",
+            ~"-record(page, {body = arizona_markdown:html(\"a.md\") :: binary()}).\n",
+            ~"record() -> #page{}.\n",
             ~"load() -> fun() -> [arizona_markdown:load(<<\"a.md\">>)] end().\n",
             ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], [?markdown(~\"a.md\")]}).\n"
         ])
@@ -47,6 +49,7 @@ literal_paths_are_converted_at_compile_time(Config) when is_list(Config) ->
     ?assertEqual(Html, Mod:html()),
     ?assertEqual(#{title => ~"São", order => 2, draft => true}, Mod:props()),
     ?assertEqual([Expected], Mod:load()),
+    ?assertEqual({page, Html}, Mod:record()),
     ?assertMatch({_, _}, binary:match(render(Mod, #{}), Html)).
 
 %% After Arizona's own transform ran, the call sits inside a compiled slot.
@@ -128,7 +131,7 @@ bad_files_are_compile_errors(Config) when is_list(Config) ->
     _ = write(Dir, ~"bad.md", ~"---\ntitle\n---\n"),
     Body = page([
         ~"a() -> arizona_markdown:html(\"gone.md\").\n",
-        ~"b() -> arizona_markdown:props(~\"bad.md\").\n",
+        ~"b() -> arizona_markdown:html(~\"bad.md\").\n",
         ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], []}).\n"
     ]),
     [

@@ -20,6 +20,9 @@
 -export([headings_get_github_ids/1]).
 -export([macro_splices_the_file/1]).
 -export([loads_a_static_collection/1]).
+-export([delimiters_may_end_in_blanks/1]).
+-export([a_leading_rule_is_no_front_matter/1]).
+-export([markdown_errors_name_the_file/1]).
 
 all() ->
     [{group, markdown}].
@@ -42,7 +45,10 @@ groups() ->
             html_in_markdown_is_text,
             headings_get_github_ids,
             macro_splices_the_file,
-            loads_a_static_collection
+            loads_a_static_collection,
+            delimiters_may_end_in_blanks,
+            a_leading_rule_is_no_front_matter,
+            markdown_errors_name_the_file
         ]}
     ].
 
@@ -72,8 +78,8 @@ values_keep_their_type(Config) when is_list(Config) ->
             int => 10,
             negative => -3,
             zero => 0,
-            yes => true,
-            no => false,
+            draft => true,
+            listed => false,
             quoted_int => ~"10",
             quoted_true => ~"true",
             single => ~"a: b # c",
@@ -81,6 +87,10 @@ values_keep_their_type(Config) when is_list(Config) ->
             empty => ~"",
             version => ~"1.2",
             octal => ~"007",
+            release => ~"1.2.3",
+            ordinal => ~"2nd",
+            word => ~"none",
+            quoted_yes => ~"yes",
             url => ~"https://x.y/a#b",
             accents => ~"São Tomé",
             dashed => ~"-x"
@@ -92,15 +102,19 @@ values_keep_their_type(Config) when is_list(Config) ->
         int: 10
         negative: -3
         zero: 0
-        yes: true
-        no: false
+        draft: true
+        listed: false
         quoted_int: "10"
         quoted_true: 'true'
         single: 'a: b # c'
         double: "it's"
         empty: ""
-        version: 1.2
-        octal: 007
+        version: "1.2"
+        octal: "007"
+        release: 1.2.3
+        ordinal: 2nd
+        word: none
+        quoted_yes: 'yes'
         url: https://x.y/a#b
         accents: São Tomé
         dashed: -x
@@ -146,7 +160,35 @@ refuses_what_yaml_reads_differently(Config) when is_list(Config) ->
             ~"\"",
             ~"'it''s'",
             ~"\"a\\n\"",
-            ~"\"a\" b"
+            ~"\"a\" b",
+            ~"True",
+            ~"FALSE",
+            ~"yes",
+            ~"No",
+            ~"on",
+            ~"OFF",
+            ~"NULL",
+            ~"+5",
+            ~"-0",
+            ~"007",
+            ~"08",
+            ~"0x1F",
+            ~"0o17",
+            ~"0b101",
+            ~"1_000",
+            ~"1.5",
+            ~".5",
+            ~"1.",
+            ~"1e3",
+            ~"-1.5E-3",
+            ~".inf",
+            ~"-.INF",
+            ~".NaN",
+            ~"12:30",
+            ~"2024-01-01",
+            ~"2024-01-01T10:00:00Z",
+            ~"=",
+            ~"2024-01-01 10:00:00"
         ]
     ].
 
@@ -164,7 +206,14 @@ front_matter_errors_name_the_line(Config) when is_list(Config) ->
             {~"Title: T", 2, {invalid_key, ~"Title"}},
             {~"a: 1\na: 2", 3, {duplicate_key, a}},
             {~"a:", 2, {missing_value, a}},
-            {~"a:   ", 2, {missing_value, a}}
+            {~"a:   ", 2, {missing_value, a}},
+            {~"on: x", 2, {invalid_key, ~"on"}},
+            {~"null: x", 2, {invalid_key, ~"null"}},
+            {~"a: x\x{7}y", 2, control_character},
+            {~"a:\tx", 2, control_character},
+            {~"a: \"x\ry\"", 2, control_character},
+            {~"a: x\x{2028}y", 2, control_character},
+            {<<(binary:copy(~"k", 256))/binary, ": x">>, 2, {invalid_key, binary:copy(~"k", 256)}}
         ]
     ],
     Reserved = write(Config, ~"reserved.md", ~"---\nhtml: x\n---\n"),
@@ -205,7 +254,10 @@ errors_are_explained(Config) when is_list(Config) ->
             not_utf8,
             {front_matter, reserved_html},
             {front_matter, missing_closing_delimiter},
-            {front_matter, too_large},
+            {front_matter, 2, control_character},
+            {markdown, max_nesting},
+            {markdown, timeout},
+            {markdown, parser_crash},
             {front_matter, 2, not_key_value},
             {front_matter, 2, {invalid_key, ~"A"}},
             {front_matter, 2, {duplicate_key, a}},
@@ -247,8 +299,15 @@ headings_get_github_ids(Config) when is_list(Config) ->
     #### Início rápido
 
     > ## Quoted
+
+    ## 🚀 Launch
+    ## Launch 🚀
+    ## x² and ½
+    ## a_b
     """
     ),
+    %% No letter to name them by: `id=""` is no valid attribute.
+    ?assertEqual(~"<h2>🎉</h2>\n<h2>? !</h2>", html(Config, ~"noid.md", ~"## 🎉\n## ? !")),
     {match, Ids} = re:run(Html, ~"<h[1-6] id=\"([^\"]*)\"", [
         global, {capture, all_but_first, binary}
     ]),
@@ -260,7 +319,11 @@ headings_get_github_ids(Config) when is_list(Config) ->
             ~"setup-2",
             ~"whats-new",
             ~"início-rápido",
-            ~"quoted"
+            ~"quoted",
+            ~"-launch",
+            ~"launch-",
+            ~"x-and-",
+            ~"a_b"
         ],
         lists:append(Ids)
     ).
@@ -306,6 +369,29 @@ loads_a_static_collection(Config) when is_list(Config) ->
             {IndexHtml, ~"href=\"/docs/forms/\""}
         ]
     ].
+
+%% Blanks an editor left after a `---` do not turn the front matter into content.
+delimiters_may_end_in_blanks(Config) when is_list(Config) ->
+    File = write(Config, ~"blanks.md", ~"---  \ntitle: T\n---\t \r\nBody"),
+    ?assertEqual(#{title => ~"T", html => ~"<p>Body</p>"}, arizona_markdown:load(File)),
+    Empty = write(Config, ~"empty.md", ~"---\ntitle: T\n---"),
+    ?assertEqual(#{title => ~"T", html => <<>>}, arizona_markdown:load(Empty)).
+
+%% The text between two rules would vanish from the page if `html/1` took it as front
+%% matter without decoding it.
+a_leading_rule_is_no_front_matter(Config) when is_list(Config) ->
+    File = write(Config, ~"rule.md", ~"---\n\nHi there\n\n---\nBody\n"),
+    [
+        ?assertError(
+            {arizona_markdown, File, {front_matter, 3, not_key_value}},
+            arizona_markdown:Function(File)
+        )
+     || Function <- [html, props, load]
+    ].
+
+markdown_errors_name_the_file(Config) when is_list(Config) ->
+    File = write(Config, ~"deep.md", [binary:copy(~"> ", 150), ~"x\n"]),
+    ?assertError({arizona_markdown, File, {markdown, max_nesting}}, arizona_markdown:html(File)).
 
 %% --------------------------------------------------------------------
 %% Helpers

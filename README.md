@@ -155,10 +155,12 @@ taken as text.
 | `title: Getting started` | `~"Getting started"` |
 | `order: 1` | `1` |
 | `draft: true` | `true` |
-| `version: "1"` | `~"1"` |
+| `version: "1.2"` | `~"1.2"` |
 | `title: "Forms: the basics"` | `~"Forms: the basics"` |
 
-A key is lowercase letters, digits and underscores. Lists, nested values and multi-line text are
+Quote whatever some YAML version reads as other than text: `"yes"`, `"True"`, `"1.2"`,
+`"2026-01-31"`. A key is lowercase letters, digits and underscores. In a collection, `path` and
+`pages` are the collection's own and replace a prop of that name. Lists, nested values and multi-line text are
 not supported. Keys become atoms, so load only files you ship, never ones a user uploads.
 
 ## Markdown
@@ -168,7 +170,7 @@ CommonMark, with:
 - GitHub's tables, strikethrough, task lists and bare links
 - `::: note` and `::: aside` blocks
 - a `language-<name>` class on the `code` of a fenced block, for a highlighter
-- an `id` on every heading, made from its text as GitHub makes it
+- an `id` on every heading, made from its text in GitHub's style
 
 HTML written in the markdown is shown as text, not rendered.
 
