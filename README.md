@@ -1,17 +1,31 @@
 # arizona_markdown
 
-Markdown pages for [Arizona](https://github.com/arizona-framework/arizona): the front matter of
-a `.md` file becomes the page's bindings, and its body becomes HTML.
+Markdown pages for the [Arizona](https://github.com/arizona-framework/arizona) real-time web
+framework: the front matter of a `.md` file becomes the page's bindings, and its body becomes HTML.
+
+It parses with [markdownz](https://github.com/zotonic/markdownz), in plain Erlang with no NIF.
+
+## Requirements
+
+- Erlang/OTP 28 or newer
+- [Arizona](https://github.com/arizona-framework/arizona), its `main` branch for static collections
 
 ## Installation
 
+Depend on both Arizona and this package:
+
 ```erlang
 {deps, [
+    {arizona, {git, "https://github.com/arizona-framework/arizona.git", {branch, "main"}}},
     {arizona_markdown, {git, "https://github.com/arizona-framework/arizona_markdown.git", {branch, "main"}}}
 ]}.
 ```
 
-Requires OTP 28.
+and list both in your application's `applications`:
+
+```erlang
+{applications, [kernel, stdlib, arizona, arizona_markdown]}.
+```
 
 ## A page
 
@@ -149,7 +163,7 @@ not supported. Keys become atoms, so load only files you ship, never ones a user
 
 ## Markdown
 
-CommonMark, parsed by [markdownz](https://github.com/zotonic/markdownz), with:
+CommonMark, with:
 
 - GitHub's tables, strikethrough, task lists and bare links
 - `::: note` and `::: aside` blocks
@@ -158,6 +172,26 @@ CommonMark, parsed by [markdownz](https://github.com/zotonic/markdownz), with:
 
 HTML written in the markdown is shown as text, not rendered.
 
+## Modules
+
+| Module | Purpose |
+| ------ | ------- |
+| `arizona_markdown` | Reads a markdown file: its bindings, its HTML, or both |
+| `arizona_markdown_front_matter` | Decodes the `key: value` lines of the front matter |
+| `arizona_markdown_transform` | Converts files named by a literal path at compile time |
+
+## Development
+
+```bash
+make precommit  # fmt, compile, tests
+make ci         # everything CI runs
+make publish    # publish to Hex, docs included (maintainers)
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
-Apache-2.0, see [LICENSE.md](LICENSE.md).
+Apache-2.0. See [LICENSE.md](LICENSE.md).

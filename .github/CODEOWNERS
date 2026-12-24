@@ -1,0 +1,5 @@
+# Code ownership for arizona_markdown
+# See https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Global ownership - all files require review from maintainers
+* @williamthome
