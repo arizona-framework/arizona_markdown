@@ -63,11 +63,15 @@ user uploads.
 %% Types exports
 %% --------------------------------------------------------------------
 
+-export_type([page/0]).
 -export_type([content/0]).
 
 %% --------------------------------------------------------------------
 %% Types definitions
 %% --------------------------------------------------------------------
+
+%% The bindings of a file's page: its props, and its body.
+-nominal page() :: #{content := content(), atom() => arizona_markdown_front_matter:value()}.
 
 %% An Arizona template with one static part and nothing to evaluate.
 -nominal content() :: #{s := [binary()], d := []}.
@@ -82,7 +86,7 @@ under `content`, as a template that a content slot renders as it is
 (`{article, [], [?get(content)]}`). Raises when the file cannot be read, or its
 front matter cannot be decoded or has a `content` key of its own.
 """.
--spec load(File) -> #{content := content(), atom() => binary() | integer() | boolean()} when
+-spec load(File) -> page() when
     File :: file:filename_all().
 load(File) ->
     {Front, Body} = read(File),

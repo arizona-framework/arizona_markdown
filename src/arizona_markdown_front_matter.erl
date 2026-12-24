@@ -25,13 +25,16 @@ refused, never taken as text, so a file means the same to any other YAML tool.
 %% --------------------------------------------------------------------
 
 -export_type([props/0]).
+-export_type([value/0]).
 -export_type([reason/0]).
 
 %% --------------------------------------------------------------------
 %% Types definitions
 %% --------------------------------------------------------------------
 
--nominal props() :: #{atom() => binary() | integer() | boolean()}.
+-nominal props() :: #{atom() => value()}.
+
+-nominal value() :: binary() | integer() | boolean().
 
 -nominal reason() ::
     not_key_value
