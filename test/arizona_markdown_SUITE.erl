@@ -353,14 +353,17 @@ headings_get_github_ids(Config) when is_list(Config) ->
     ).
 
 macro_splices_the_file(Config) when is_list(Config) ->
-    File = write(Config, ~"macro.md", ~"---\ntitle: A & B\n---\n## Hi\n"),
+    File = write(Config, ~"macro.md", ~"---\ntitle: A & B\n---\n## Hi\n[b](/b)\n"),
     Html = iolist_to_binary(
         arizona_render:render_view_to_iolist(arizona_markdown_macro_page, #{
             bindings => #{file => File}, layouts => [{arizona_markdown_layout, render}]
         })
     ),
     ?assertMatch({_, _}, binary:match(Html, ~"<title>A &amp; B</title>")),
-    ?assertMatch({_, _}, binary:match(Html, ~"<h2 id=\"hi\">Hi</h2>")).
+    ?assertMatch({_, _}, binary:match(Html, ~"<h2 id=\"hi\">Hi</h2>")),
+    [_, Article, Aside] = binary:split(Html, [~"<article", ~"<aside"], [global]),
+    ?assertMatch({_, _}, binary:match(Article, ~"<a href=\"/b\">b</a>")),
+    ?assertMatch({_, _}, binary:match(Aside, ~"<a href=\"/b\" az-navigate>b</a>")).
 
 %% The whole path: markdown files to a site, the front matter in the layout and in
 %% every page's navigation.

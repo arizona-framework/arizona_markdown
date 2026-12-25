@@ -16,6 +16,7 @@ render(Bindings) ->
     ?html(
         {main, [{id, ?get(id)}], [
             {h1, [], [?get(title)]},
-            {article, [], [?markdown(?get(file))]}
+            {article, [], [?markdown(?get(file))]},
+            {aside, [], [?markdown(?get(file), #{link_attrs => [az_navigate]})]}
         ]}
     ).
