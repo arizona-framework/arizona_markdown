@@ -20,8 +20,9 @@ order: 1
 
 `load/1` is a loader for an `arizona_static` collection, and
 `arizona_markdown.hrl` defines `?markdown(File)`, the HTML of one file in a
-template, and `?markdown(File, Opts)` with the options below. In a module including it, a file named by a literal path is converted as
-the module compiles (`arizona_markdown_transform`).
+template, and `?markdown(File, Opts)` with the options below. In a module
+including it, a file named by a literal path is converted as the module compiles
+(`arizona_markdown_transform`).
 
 ## Markdown
 
