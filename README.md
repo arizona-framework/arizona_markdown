@@ -122,7 +122,7 @@ with a literal path, and literal options, in a module including the header. With
 at run time the whole call waits for run time, where a relative path starts at the working
 directory. The path is looked up as `-include` looks up a file: beside the source,
 then in the include path, which under rebar3 has the application's directory with its `priv`. A
-missing file, or front matter that cannot be read, is a compile error at the call.
+missing file, front matter that cannot be read or a wrong option is a compile error at the call.
 
 **rebar3 does not know the module depends on the file**: after an edit it keeps the old HTML
 until something else recompiles the module. Two settings cover it.

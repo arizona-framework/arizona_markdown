@@ -27,6 +27,7 @@
 -export([link_attrs_mark_links_to_other_pages/1]).
 -export([bad_options_raise/1]).
 -export([a_links_own_attributes_stay/1]).
+-export([any_attribute_name_is_written/1]).
 -export([link_attrs_reach_a_static_site/1]).
 
 all() ->
@@ -58,6 +59,7 @@ groups() ->
             link_attrs_mark_links_to_other_pages,
             bad_options_raise,
             a_links_own_attributes_stay,
+            any_attribute_name_is_written,
             link_attrs_reach_a_static_site
         ]}
     ].
@@ -494,6 +496,7 @@ bad_options_raise(Config) when is_list(Config) ->
             {#{link_attr => [x]}, {unknown_option, link_attr}},
             {#{link_attrs => [x], y => 1}, {unknown_option, y}},
             {#{link_attrs => az_navigate}, {bad_link_attrs, az_navigate}},
+            {#{link_attrs => [x | y]}, {bad_link_attrs, [x | y]}},
             {#{link_attrs => [a_b, ~"A-b"]}, {repeated_link_attr, ~"a-b"}}
             | [
                 {#{link_attrs => [Attr]}, {bad_link_attr, Attr}}
@@ -508,12 +511,31 @@ bad_options_raise(Config) when is_list(Config) ->
                     ~"a>b",
                     ~"a b",
                     ~"a=b",
+                    ~"a\n",
+                    ~"a\"b",
+                    ~"a'b",
+                    ~"a<b",
+                    ~"a/b",
+                    <<"a", 0>>,
+                    <<"a", 127>>,
+                    <<"a", 16#85/utf8>>,
+                    {x, <<0>>},
                     <<233>>,
                     {1, ~"x"}
                 ]
             ]
         ]
     ].
+
+%% Whatever HTML takes for a name, as it is written.
+any_attribute_name_is_written(Config) when is_list(Config) ->
+    File = write(Config, ~"names.md", ~"[a](/b)\n"),
+    ?assertEqual(
+        ~"<p><a href=\"/b\" a-b-c x:y.z @on 1 É é e=\"\">a</a></p>",
+        arizona_markdown:html(File, #{
+            link_attrs => [a_b_c, ~"x:y.z", ~"@on", ~"1", ~"É", ~"é", {e, ~""}]
+        })
+    ).
 
 a_links_own_attributes_stay(Config) when is_list(Config) ->
     File = write(Config, ~"own.md", ~"[a](/b \"t\") [c](/d)\n"),

@@ -295,24 +295,32 @@ to_html(File, Body, Opts) ->
 
 %% Checked here, whether or not the file holds a link: what the parser is handed fails
 %% inside it, as if the markdown were wrong.
+link_attrs(_File, Opts) when Opts =:= #{} ->
+    [];
+%% `length/1` fails the guard on an improper list, as on what is no list.
+link_attrs(File, #{link_attrs := Attrs} = Opts) when map_size(Opts) =:= 1, length(Attrs) >= 0 ->
+    read_link_attrs(File, Attrs);
+link_attrs(File, #{link_attrs := Attrs} = Opts) when map_size(Opts) =:= 1 ->
+    error_at(File, {bad_link_attrs, Attrs});
 link_attrs(File, Opts) when is_map(Opts) ->
-    case maps:take(link_attrs, Opts) of
-        error when Opts =:= #{} ->
-            [];
-        {Attrs, Rest} when Rest =:= #{}, is_list(Attrs) ->
-            Read = [link_attr(File, Attr) || Attr <- Attrs],
-            Names = [string:lowercase(Name) || {Name, _Value} <:- Read],
-            case Names -- lists:usort(Names) of
-                [] -> Read;
-                [Name | _] -> error_at(File, {repeated_link_attr, Name})
-            end;
-        {Attrs, Rest} when Rest =:= #{} ->
-            error_at(File, {bad_link_attrs, Attrs});
-        _Unknown ->
-            error_at(File, {unknown_option, hd(maps:keys(maps:remove(link_attrs, Opts)))})
-    end;
+    error_at(File, {unknown_option, hd(maps:keys(maps:remove(link_attrs, Opts)))});
 link_attrs(File, Opts) ->
     error_at(File, {bad_options, Opts}).
+
+read_link_attrs(File, Attrs) ->
+    Read = [link_attr(File, Attr) || Attr <- Attrs],
+    Names = [fold_case(Name) || {Name, _Value} <:- Read],
+    case Names -- lists:usort(Names) of
+        [] -> Read;
+        [Name | _] -> error_at(File, {repeated_link_attr, Name})
+    end.
+
+%% HTML ignores the case of the ASCII letters of a name, and of no other.
+fold_case(Name) ->
+    <<<<(fold_byte(Byte))>> || <<Byte>> <= Name>>.
+
+fold_byte(Byte) when Byte >= $A, Byte =< $Z -> Byte + 32;
+fold_byte(Byte) -> Byte.
 
 link_attr(File, Attr) ->
     {Name, Value} =
@@ -340,9 +348,13 @@ attr_name(Name) when is_binary(Name) ->
 attr_name(_Name) ->
     error.
 
-is_attr_value(true) -> true;
-is_attr_value(Value) when is_binary(Value) -> unicode:characters_to_binary(Value) =:= Value;
-is_attr_value(_Value) -> false.
+is_attr_value(true) ->
+    true;
+%% A browser reads a NUL as another character.
+is_attr_value(Value) when is_binary(Value) ->
+    unicode:characters_to_binary(Value) =:= Value andalso binary:match(Value, <<0>>) =:= nomatch;
+is_attr_value(_Value) ->
+    false.
 
 %% Subscript and superscript are off: their `~x~` and `^x^` are no GitHub markdown,
 %% and would rewrite prose about Erlang's sigils.
@@ -383,7 +395,7 @@ mark_links({~"a", Attrs, Children}, LinkAttrs) ->
                     [
                         A
                      || {Name, _} = A <:- LinkAttrs,
-                        not lists:keymember(string:lowercase(Name), 1, Attrs)
+                        not lists:keymember(fold_case(Name), 1, Attrs)
                     ],
                 Children
             };
