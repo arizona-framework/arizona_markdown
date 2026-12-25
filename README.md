@@ -82,6 +82,18 @@ render(Bindings) ->
 use `?inner_content` in the page itself: Arizona compiles a template holding it as a layout, which
 renders once and never updates.
 
+Links in the text are plain links. To have the ones to other pages of the site navigate as the
+rest of it does, name the attributes to add:
+
+```erlang
+load => fun(File) ->
+    arizona_markdown:load(File, #{link_attrs => [az_navigate, az_transition]})
+end
+```
+
+Links to a `#fragment` or to another site are left as they are. `arizona_markdown:html/2` and
+`?markdown(File, Opts)` take the same option.
+
 ## One file in a template
 
 Include the header beside Arizona's, and `?markdown(File)` is the file's HTML:
@@ -105,10 +117,12 @@ the file need not ship with the release:
 {article, [], [?markdown(~"priv/pages/about.md")]}
 ```
 
-So are `arizona_markdown:html/1`, `props/1` and `load/1` called with a literal path in a module
-including the header. The path is looked up as `-include` looks up a file: beside the source,
+So are `?markdown(File, Opts)`, and `arizona_markdown:html/1,2`, `props/1` and `load/1,2`, called
+with a literal path, and literal options, in a module including the header. With options known only
+at run time the whole call waits for run time, where a relative path starts at the working
+directory. The path is looked up as `-include` looks up a file: beside the source,
 then in the include path, which under rebar3 has the application's directory with its `priv`. A
-missing file, or front matter that cannot be read, is a compile error at the call.
+missing file, front matter that cannot be read or a wrong option is a compile error at the call.
 
 **rebar3 does not know the module depends on the file**: after an edit it keeps the old HTML
 until something else recompiles the module. Two settings cover it.

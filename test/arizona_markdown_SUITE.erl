@@ -1,5 +1,7 @@
 -module(arizona_markdown_SUITE).
 -include_lib("stdlib/include/assert.hrl").
+%% Passes an improper list, and other options no spec allows, on purpose.
+-dialyzer({no_improper_lists, bad_options_raise/1}).
 
 -export([all/0]).
 -export([groups/0]).
@@ -24,6 +26,11 @@
 -export([a_leading_rule_is_no_front_matter/1]).
 -export([markdown_errors_name_the_file/1]).
 -export([content_updates_in_a_live_page/1]).
+-export([link_attrs_mark_links_to_other_pages/1]).
+-export([bad_options_raise/1]).
+-export([a_links_own_attributes_stay/1]).
+-export([any_attribute_name_is_written/1]).
+-export([link_attrs_reach_a_static_site/1]).
 
 all() ->
     [{group, markdown}].
@@ -50,7 +57,12 @@ groups() ->
             delimiters_may_end_in_blanks,
             a_leading_rule_is_no_front_matter,
             markdown_errors_name_the_file,
-            content_updates_in_a_live_page
+            content_updates_in_a_live_page,
+            link_attrs_mark_links_to_other_pages,
+            bad_options_raise,
+            a_links_own_attributes_stay,
+            any_attribute_name_is_written,
+            link_attrs_reach_a_static_site
         ]}
     ].
 
@@ -347,14 +359,17 @@ headings_get_github_ids(Config) when is_list(Config) ->
     ).
 
 macro_splices_the_file(Config) when is_list(Config) ->
-    File = write(Config, ~"macro.md", ~"---\ntitle: A & B\n---\n## Hi\n"),
+    File = write(Config, ~"macro.md", ~"---\ntitle: A & B\n---\n## Hi\n[b](/b)\n"),
     Html = iolist_to_binary(
         arizona_render:render_view_to_iolist(arizona_markdown_macro_page, #{
             bindings => #{file => File}, layouts => [{arizona_markdown_layout, render}]
         })
     ),
     ?assertMatch({_, _}, binary:match(Html, ~"<title>A &amp; B</title>")),
-    ?assertMatch({_, _}, binary:match(Html, ~"<h2 id=\"hi\">Hi</h2>")).
+    ?assertMatch({_, _}, binary:match(Html, ~"<h2 id=\"hi\">Hi</h2>")),
+    [_, Article, Aside] = binary:split(Html, [~"<article", ~"<aside"], [global]),
+    ?assertMatch({_, _}, binary:match(Article, ~"<a href=\"/b\">b</a>")),
+    ?assertMatch({_, _}, binary:match(Aside, ~"<a href=\"/b\" az-navigate>b</a>")).
 
 %% The whole path: markdown files to a site, the front matter in the layout and in
 %% every page's navigation.
@@ -429,6 +444,119 @@ content_updates_in_a_live_page(Config) when is_list(Config) ->
     ?assertMatch(
         {ok, [], [], _}, arizona_live:handle_event(Pid, ~"page", ~"show", Two)
     ).
+
+link_attrs_mark_links_to_other_pages(Config) when is_list(Config) ->
+    Html = fun(Href, Opts) ->
+        arizona_markdown:html(
+            write(Config, ~"links.md", <<"- **[x](", Href/binary, " \"t\")**\n">>), Opts
+        )
+    end,
+    Opts = #{link_attrs => [az_navigate, {az_transition, ~"a \"b\""}, ~"data-X_y"]},
+    [
+        ?assertMatch(
+            {_, _},
+            binary:match(
+                Html(Href, Opts),
+                ~" title=\"t\" az-navigate az-transition=\"a &quot;b&quot;\" data-X_y>x</a>"
+            ),
+            Href
+        )
+     || Href <- [~"/docs/", ~"forms/", ~"../a.html", ~"?q=a:b", ~"/a#b", ~"./x:y", ~"/a//b"]
+    ],
+    [
+        ?assertEqual(Html(Href, #{}), Html(Href, Opts), Href)
+     || Href <- [
+            ~"#top", ~"https://x.y/", ~"HTTP://x.y", ~"//x.y/a", ~"mailto:a@b.c", ~"tel:1", ~"<>"
+        ]
+    ],
+    %% A bare URL is a link to another site too.
+    File = write(Config, ~"bare.md", ~"See https://x.y/a and [r].\n\n[r]: /ref\n"),
+    ?assertEqual(
+        <<"<p>See <a href=\"https://x.y/a\">https://x.y/a</a> and ",
+            "<a href=\"/ref\" az-navigate>r</a>.</p>">>,
+        arizona_markdown:html(File, #{link_attrs => [az_navigate]})
+    ).
+
+%% Raised with the file whether or not it holds a link to put them on.
+bad_options_raise(Config) when is_list(Config) ->
+    File = write(Config, ~"opts.md", ~"no link\n"),
+    [
+        begin
+            [
+                ?assertError(
+                    {arizona_markdown, File, Reason}, arizona_markdown:Function(File, Opts), Opts
+                )
+             || Function <- [html, load]
+            ],
+            ?assertMatch(
+                #{general := [_ | _]},
+                arizona_markdown:format_error({arizona_markdown, File, Reason}, [])
+            )
+        end
+     || {Opts, Reason} <:- [
+            {[], {bad_options, []}},
+            {#{link_attr => [x]}, {unknown_option, link_attr}},
+            {#{link_attrs => [x], y => 1}, {unknown_option, y}},
+            {#{link_attrs => az_navigate}, {bad_link_attrs, az_navigate}},
+            {#{link_attrs => [x | y]}, {bad_link_attrs, [x | y]}},
+            {#{link_attrs => [a_z, ~"A-Z"]}, {repeated_link_attr, ~"a-z"}}
+            | [
+                {#{link_attrs => [Attr]}, {bad_link_attr, Attr}}
+             || Attr <- [
+                    1,
+                    {x},
+                    {x, 1},
+                    {x, false},
+                    {x, <<233>>},
+                    {az_click, [1, 2]},
+                    ~"",
+                    ~"a>b",
+                    ~"a b",
+                    ~"a=b",
+                    ~"a\n",
+                    ~"a\"b",
+                    ~"a'b",
+                    ~"a<b",
+                    ~"a/b",
+                    <<"a", 0>>,
+                    <<"a", 127>>,
+                    <<"a", 16#85/utf8>>,
+                    {x, <<0>>},
+                    <<233>>,
+                    {1, ~"x"}
+                ]
+            ]
+        ]
+    ].
+
+%% Whatever HTML takes for a name, as it is written.
+any_attribute_name_is_written(Config) when is_list(Config) ->
+    File = write(Config, ~"names.md", ~"[a](/b)\n"),
+    ?assertEqual(
+        ~"<p><a href=\"/b\" a-b-c x:y.z @on 1 É é e=\"\">a</a></p>",
+        arizona_markdown:html(File, #{
+            link_attrs => [a_b_c, ~"x:y.z", ~"@on", ~"1", ~"É", ~"é", {e, ~""}]
+        })
+    ).
+
+a_links_own_attributes_stay(Config) when is_list(Config) ->
+    File = write(Config, ~"own.md", ~"[a](/b \"t\") [c](/d)\n"),
+    ?assertEqual(
+        ~"<p><a href=\"/b\" title=\"t\">a</a> <a href=\"/d\" title=\"n\">c</a></p>",
+        arizona_markdown:html(File, #{link_attrs => [{title, ~"n"}, {~"HREF", ~"/z"}]})
+    ).
+
+%% The loader of a collection, with options.
+link_attrs_reach_a_static_site(Config) when is_list(Config) ->
+    Src = path(Config, ~"linked"),
+    ok = file:make_dir(Src),
+    _ = write(Config, ~"linked/a.md", ~"---\ntitle: A\n---\n[b](/b/)\n"),
+    Load = fun(File) -> arizona_markdown:load(File, #{link_attrs => [az_navigate]}) end,
+    {[Out], []} = arizona_static:generate(path(Config, ~"linked_site"), [
+        {arizona_markdown_page, #{dir => Src, match => ~"*.md", load => Load}}
+    ]),
+    {ok, Html} = file:read_file(Out),
+    ?assertMatch({_, _}, binary:match(Html, ~"<a href=\"/b/\" az-navigate>b</a>")).
 
 %% --------------------------------------------------------------------
 %% Helpers
