@@ -499,7 +499,7 @@ bad_options_raise(Config) when is_list(Config) ->
             {#{link_attrs => [x], y => 1}, {unknown_option, y}},
             {#{link_attrs => az_navigate}, {bad_link_attrs, az_navigate}},
             {#{link_attrs => [x | y]}, {bad_link_attrs, [x | y]}},
-            {#{link_attrs => [a_b, ~"A-b"]}, {repeated_link_attr, ~"a-b"}}
+            {#{link_attrs => [a_z, ~"A-Z"]}, {repeated_link_attr, ~"a-z"}}
             | [
                 {#{link_attrs => [Attr]}, {bad_link_attr, Attr}}
              || Attr <- [

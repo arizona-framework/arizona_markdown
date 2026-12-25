@@ -12,8 +12,8 @@ A relative path is looked up as `-include` looks up a file: beside the module's
 source, then in the compiler's include path, which under rebar3 has the
 application's own directory (`~"priv/pages/about.md"`). With the compiler's
 `deterministic` option the source's directory is unknown, so name the file from the
-include path. A file that is missing or
-does not load is a compile error at the call.
+include path. A file that is missing or does not
+load, or a wrong option, is a compile error at the call.
 
 With `{arizona_markdown, #{embed => false}}` in the compile options the call stays,
 naming the file by its absolute path: an edit then shows on the next render, with
