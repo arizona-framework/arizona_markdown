@@ -297,15 +297,18 @@ to_html(File, Body, Opts) ->
 %% inside it, as if the markdown were wrong.
 link_attrs(_File, Opts) when Opts =:= #{} ->
     [];
-%% `length/1` fails the guard on an improper list, as on what is no list.
-link_attrs(File, #{link_attrs := Attrs} = Opts) when map_size(Opts) =:= 1, length(Attrs) >= 0 ->
-    read_link_attrs(File, Attrs);
 link_attrs(File, #{link_attrs := Attrs} = Opts) when map_size(Opts) =:= 1 ->
-    error_at(File, {bad_link_attrs, Attrs});
+    case is_proper_list(Attrs) of
+        true -> read_link_attrs(File, Attrs);
+        false -> error_at(File, {bad_link_attrs, Attrs})
+    end;
 link_attrs(File, Opts) when is_map(Opts) ->
     error_at(File, {unknown_option, hd(maps:keys(maps:remove(link_attrs, Opts)))});
 link_attrs(File, Opts) ->
     error_at(File, {bad_options, Opts}).
+
+is_proper_list([_ | Rest]) -> is_proper_list(Rest);
+is_proper_list(End) -> End =:= [].
 
 read_link_attrs(File, Attrs) ->
     Read = [link_attr(File, Attr) || Attr <- Attrs],
