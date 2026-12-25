@@ -217,11 +217,14 @@ literal_options_are_converted_too(Config) when is_list(Config) ->
     Dir = dir(Config, ~"options"),
     File = write(Dir, ~"a.md", ~"[b](/b)\n"),
     Body = page([
-        ~"html() -> arizona_markdown:html(\"a.md\", #{link_attrs => [az_navigate, {x, ~\"é\"}]}).\n",
+        ~"html() ->\n",
+        ~"    arizona_markdown:html(\"a.md\", #{link_attrs => [az_navigate, {x, ~\"é\"}]}).\n",
         ~"load() -> arizona_markdown:load(\"a.md\", #{link_attrs => [az_navigate]}).\n",
         ~"later(Opts) -> arizona_markdown:html(\"a.md\", Opts).\n",
         ~"render(Bindings) ->\n",
-        ~"    ?html({main, [{id, ?get(id)}], [?markdown(\"a.md\", #{link_attrs => [az_navigate]})]}).\n"
+        ~"    ?html({main, [{id, ?get(id)}], [\n",
+        ~"        ?markdown(\"a.md\", #{link_attrs => [az_navigate]})\n",
+        ~"    ]}).\n"
     ]),
     Link = ~"<a href=\"/b\" az-navigate>b</a>",
     Check = fun(Mod) ->

@@ -463,7 +463,8 @@ link_attrs_mark_links_to_other_pages(Config) when is_list(Config) ->
     %% A bare URL is a link to another site too.
     File = write(Config, ~"bare.md", ~"See https://x.y/a and [r].\n\n[r]: /ref\n"),
     ?assertEqual(
-        ~"<p>See <a href=\"https://x.y/a\">https://x.y/a</a> and <a href=\"/ref\" az-navigate>r</a>.</p>",
+        <<"<p>See <a href=\"https://x.y/a\">https://x.y/a</a> and ",
+            "<a href=\"/ref\" az-navigate>r</a>.</p>">>,
         arizona_markdown:html(File, #{link_attrs => [az_navigate]})
     ).
 

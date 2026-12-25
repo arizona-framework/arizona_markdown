@@ -98,11 +98,9 @@ transform(
     {call, Anno, {remote, _, {atom, _, arizona_markdown}, {atom, _, Function}}, [Arg | Rest]} =
         Call,
     State
-) when
-    Rest =:= [], Function =:= html orelse Function =:= props orelse Function =:= load;
-    length(Rest) =:= 1, Function =:= html orelse Function =:= load
-->
+) ->
     maybe
+        ok ?= reads_file(Function, Rest),
         {ok, Path} ?= literal_path(Arg),
         {ok, Opts} ?= literal_opts(Rest),
         convert(Function, Path, Opts, Call, Anno, State)
@@ -122,6 +120,14 @@ transform(Term, State) ->
 transform_call({call, Anno, Function, Args0}, State0) ->
     {Args, State} = transform(Args0, State0),
     {{call, Anno, Function, Args}, State}.
+
+%% The functions taking a file, by the arguments after it.
+reads_file(html, []) -> ok;
+reads_file(html, [_Opts]) -> ok;
+reads_file(load, []) -> ok;
+reads_file(load, [_Opts]) -> ok;
+reads_file(props, []) -> ok;
+reads_file(_Function, _Rest) -> error.
 
 %% `"path"`, `~"path"` and `<<"path">>`, as the value each is at run time: a binary holds
 %% the name's bytes, whatever encoding the node reads file names in.
