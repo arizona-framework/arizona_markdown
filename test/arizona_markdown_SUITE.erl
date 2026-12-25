@@ -1,5 +1,7 @@
 -module(arizona_markdown_SUITE).
 -include_lib("stdlib/include/assert.hrl").
+%% Passes an improper list, and other options no spec allows, on purpose.
+-dialyzer({no_improper_lists, bad_options_raise/1}).
 
 -export([all/0]).
 -export([groups/0]).
