@@ -82,6 +82,17 @@ render(Bindings) ->
 use `?inner_content` in the page itself: Arizona compiles a template holding it as a layout, which
 renders once and never updates.
 
+Links in the text are plain links. To have the ones to other pages of the site navigate as the
+rest of it does, name the attributes to add:
+
+```erlang
+load => fun(File) ->
+    arizona_markdown:load(File, #{link_attrs => [az_navigate, az_transition]})
+end
+```
+
+Links to a `#fragment` or to another site are left as they are.
+
 ## One file in a template
 
 Include the header beside Arizona's, and `?markdown(File)` is the file's HTML:

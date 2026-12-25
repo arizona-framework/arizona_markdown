@@ -5,3 +5,4 @@
 -compile({parse_transform, arizona_markdown_transform}).
 
 -define(markdown(File), arizona_template:raw(arizona_markdown:html(File))).
+-define(markdown(File, Opts), arizona_template:raw(arizona_markdown:html(File, Opts))).

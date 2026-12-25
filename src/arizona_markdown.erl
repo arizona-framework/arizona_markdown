@@ -33,6 +33,18 @@ nothing to make one of (`## 🎉`) gets none.
 
 HTML written in the markdown is shown as text, not rendered.
 
+## Links
+
+`load/2` and `html/2` take `link_attrs`, attributes for every link to another page of
+the site, so that one navigates as the site's own links do:
+
+```erlang
+arizona_markdown:load(File, #{link_attrs => [az_navigate, az_transition]})
+```
+
+A link to a `#fragment` of its page, or to a URL with a scheme or a host, is left as
+it is.
+
 ## Trust
 
 The front matter's keys become atoms, so load only files you ship, never ones a
@@ -44,8 +56,10 @@ user uploads.
 %% --------------------------------------------------------------------
 
 -export([load/1]).
+-export([load/2]).
 -export([props/1]).
 -export([html/1]).
+-export([html/2]).
 
 %% --------------------------------------------------------------------
 %% Error formatting exports
@@ -57,18 +71,27 @@ user uploads.
 %% Ignore xref warnings
 %% --------------------------------------------------------------------
 
--ignore_xref([load/1, props/1, html/1, format_error/2]).
+-ignore_xref([load/1, load/2, props/1, html/1, html/2, format_error/2]).
 
 %% --------------------------------------------------------------------
 %% Types exports
 %% --------------------------------------------------------------------
 
+-export_type([opts/0]).
+-export_type([link_attr/0]).
 -export_type([page/0]).
 -export_type([content/0]).
 
 %% --------------------------------------------------------------------
 %% Types definitions
 %% --------------------------------------------------------------------
+
+%% `link_attrs` are added to every link to another page of the site.
+-nominal opts() :: #{link_attrs => [link_attr()]}.
+
+%% A bare attribute, or one with a value. An atom is written as in a template, `az_navigate`
+%% being `az-navigate`, and a binary as it is.
+-nominal link_attr() :: atom() | binary() | {atom() | binary(), binary()}.
 
 %% The bindings of a file's page: its props, and its body.
 -nominal page() :: #{content := content(), atom() => arizona_markdown_front_matter:value()}.
@@ -89,10 +112,19 @@ front matter cannot be decoded or has a `content` key of its own.
 -spec load(File) -> page() when
     File :: file:filename_all().
 load(File) ->
+    load(File, #{}).
+
+-doc """
+`load/1` with options (see "Links" above).
+""".
+-spec load(File, Opts) -> page() when
+    File :: file:filename_all(),
+    Opts :: opts().
+load(File, Opts) ->
     {Front, Body} = read(File),
     case decode(File, Front) of
         #{content := _} -> error_at(File, {front_matter, reserved_content});
-        Props -> Props#{content => #{s => [to_html(File, Body)], d => []}}
+        Props -> Props#{content => #{s => [to_html(File, Body, Opts)], d => []}}
     end.
 
 -doc """
@@ -111,9 +143,18 @@ still decode: a file that opens with a `---` rule is not mistaken for one.
 -spec html(File) -> binary() when
     File :: file:filename_all().
 html(File) ->
+    html(File, #{}).
+
+-doc """
+`html/1` with options (see "Links" above).
+""".
+-spec html(File, Opts) -> binary() when
+    File :: file:filename_all(),
+    Opts :: opts().
+html(File, Opts) ->
     {Front, Body} = read(File),
     _Props = decode(File, Front),
-    to_html(File, Body).
+    to_html(File, Body, Opts).
 
 %% --------------------------------------------------------------------
 %% Error formatting
@@ -126,6 +167,8 @@ format_error({arizona_markdown, File, Reason}, _Stacktrace) ->
 
 describe({read, Posix}) ->
     file:format_error(Posix);
+describe({unknown_option, Key}) ->
+    io_lib:format("`~tp` is no option; `link_attrs` is the only one", [Key]);
 describe(not_utf8) ->
     "the file is not UTF-8";
 describe({front_matter, reserved_content}) ->
@@ -226,8 +269,15 @@ decode(File, Front) ->
 error_at(File, Reason) ->
     erlang:error({arizona_markdown, File, Reason}, none, [{error_info, #{module => ?MODULE}}]).
 
-to_html(File, Body) ->
-    case markdownz:to_binary_bounded(Body, config()) of
+to_html(File, Body, Opts) ->
+    case maps:keys(maps:remove(link_attrs, Opts)) of
+        [] -> convert(File, Body, Opts);
+        [Key | _] -> error_at(File, {unknown_option, Key})
+    end.
+
+convert(File, Body, Opts) ->
+    LinkAttrs = [link_attr(Attr) || Attr <- maps:get(link_attrs, Opts, [])],
+    case markdownz:to_binary_bounded(Body, config(LinkAttrs)) of
         {ok, Html} -> Html;
         {error, parser_crash, Details} -> error_at(File, {markdown, {parser_crash, Details}});
         {error, Reason, _Details} -> error_at(File, {markdown, Reason})
@@ -235,7 +285,7 @@ to_html(File, Body) ->
 
 %% Subscript and superscript are off: their `~x~` and `^x^` are no GitHub markdown,
 %% and would rewrite prose about Erlang's sigils.
-config() ->
+config(LinkAttrs) ->
     Config = markdownz:new(#{
         html => false,
         subscript => false,
@@ -248,9 +298,41 @@ config() ->
         %% Nested `[` brackets take the parser exponential time.
         parse_timeout => 30_000
     }),
-    markdownz:add_rule(
+    WithIds = markdownz:add_rule(
         Config, core, 'after', task_lists, {heading_ids, fun heading_ids/2}
+    ),
+    markdownz:add_rule(
+        WithIds,
+        core,
+        'after',
+        heading_ids,
+        {link_attrs, fun(Tree, State) ->
+            {[mark_links(Node, LinkAttrs) || Node <- Tree], State}
+        end}
     ).
+
+link_attr({Name, Value}) -> {attr_name(Name), Value};
+link_attr(Name) -> {attr_name(Name), true}.
+
+attr_name(Name) when is_atom(Name) ->
+    binary:replace(atom_to_binary(Name), ~"_", ~"-", [global]);
+attr_name(Name) ->
+    Name.
+
+mark_links({~"a", Attrs, Children}, LinkAttrs) ->
+    {_, Href} = lists:keyfind(~"href", 1, Attrs),
+    case is_site_page(Href) of
+        true -> {~"a", Attrs ++ LinkAttrs, Children};
+        false -> {~"a", Attrs, Children}
+    end;
+mark_links({Tag, Attrs, Children}, LinkAttrs) ->
+    {Tag, Attrs, [mark_links(Child, LinkAttrs) || Child <- Children]};
+mark_links(Node, _LinkAttrs) ->
+    Node.
+
+%% Neither a fragment of the page itself nor a URL naming its scheme or its host.
+is_site_page(Href) ->
+    re:run(Href, ~"^(?:#|//|[a-z][a-z0-9+.-]*:|\\z)", [caseless, {capture, none}]) =:= nomatch.
 
 heading_ids(Tree, State) ->
     {Marked, _Seen} = mark_nodes(Tree, #{}),

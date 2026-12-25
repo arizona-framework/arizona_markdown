@@ -12,6 +12,7 @@
 -export([bad_files_are_compile_errors/1]).
 -export([native_file_names_are_found/1]).
 -export([literal_paths_keep_their_bytes/1]).
+-export([literal_options_are_converted_too/1]).
 
 %% Called in a peer node.
 -export([compile/4]).
@@ -29,7 +30,8 @@ groups() ->
             embed_false_reads_at_run_time,
             bad_files_are_compile_errors,
             native_file_names_are_found,
-            literal_paths_keep_their_bytes
+            literal_paths_keep_their_bytes,
+            literal_options_are_converted_too
         ]}
     ].
 
@@ -210,6 +212,31 @@ native_file_names_are_found(Config) when is_list(Config) ->
         end
      || Flag <- ["+fnl", "+fnu"]
     ].
+
+literal_options_are_converted_too(Config) when is_list(Config) ->
+    Dir = dir(Config, ~"options"),
+    File = write(Dir, ~"a.md", ~"[b](/b)\n"),
+    Body = page([
+        ~"html() -> arizona_markdown:html(\"a.md\", #{link_attrs => [az_navigate, {x, ~\"é\"}]}).\n",
+        ~"load() -> arizona_markdown:load(\"a.md\", #{link_attrs => [az_navigate]}).\n",
+        ~"later(Opts) -> arizona_markdown:html(\"a.md\", Opts).\n",
+        ~"render(Bindings) ->\n",
+        ~"    ?html({main, [{id, ?get(id)}], [?markdown(\"a.md\", #{link_attrs => [az_navigate]})]}).\n"
+    ]),
+    Link = ~"<a href=\"/b\" az-navigate>b</a>",
+    Check = fun(Mod) ->
+        ?assertEqual(~"<p><a href=\"/b\" az-navigate x=\"é\">b</a></p>", Mod:html()),
+        ?assertMatch(
+            #{content := #{s := [<<"<p>", Link:(byte_size(Link))/binary, "</p>">>]}}, Mod:load()
+        ),
+        ?assertMatch({_, _}, binary:match(render(Mod, #{}), Link))
+    end,
+    Check(compile_load(Dir, md_opts_read, Body, [{arizona_markdown, #{embed => false}}])),
+    Mod = compile_load(Dir, md_opts, Body),
+    ok = file:delete(File),
+    Check(Mod),
+    %% Options known only at run time leave the call, path and all, for run time.
+    ?assertError({arizona_markdown, "a.md", {read, enoent}}, Mod:later(#{})).
 
 %% --------------------------------------------------------------------
 %% Helpers

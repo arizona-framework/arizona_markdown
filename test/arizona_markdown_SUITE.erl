@@ -24,6 +24,9 @@
 -export([a_leading_rule_is_no_front_matter/1]).
 -export([markdown_errors_name_the_file/1]).
 -export([content_updates_in_a_live_page/1]).
+-export([link_attrs_mark_links_to_other_pages/1]).
+-export([unknown_options_raise/1]).
+-export([link_attrs_reach_a_static_site/1]).
 
 all() ->
     [{group, markdown}].
@@ -50,7 +53,10 @@ groups() ->
             delimiters_may_end_in_blanks,
             a_leading_rule_is_no_front_matter,
             markdown_errors_name_the_file,
-            content_updates_in_a_live_page
+            content_updates_in_a_live_page,
+            link_attrs_mark_links_to_other_pages,
+            unknown_options_raise,
+            link_attrs_reach_a_static_site
         ]}
     ].
 
@@ -429,6 +435,63 @@ content_updates_in_a_live_page(Config) when is_list(Config) ->
     ?assertMatch(
         {ok, [], [], _}, arizona_live:handle_event(Pid, ~"page", ~"show", Two)
     ).
+
+link_attrs_mark_links_to_other_pages(Config) when is_list(Config) ->
+    Html = fun(Href, Opts) ->
+        arizona_markdown:html(
+            write(Config, ~"links.md", <<"- **[x](", Href/binary, " \"t\")**\n">>), Opts
+        )
+    end,
+    Opts = #{link_attrs => [az_navigate, {az_transition, ~"a \"b\""}, ~"data-X_y"]},
+    [
+        ?assertMatch(
+            {_, _},
+            binary:match(
+                Html(Href, Opts),
+                ~" title=\"t\" az-navigate az-transition=\"a &quot;b&quot;\" data-X_y>x</a>"
+            ),
+            Href
+        )
+     || Href <- [~"/docs/", ~"forms/", ~"../a.html", ~"?q=a:b", ~"/a#b", ~"./x:y", ~"/a//b"]
+    ],
+    [
+        ?assertEqual(Html(Href, #{}), Html(Href, Opts), Href)
+     || Href <- [
+            ~"#top", ~"https://x.y/", ~"HTTP://x.y", ~"//x.y/a", ~"mailto:a@b.c", ~"tel:1", ~"<>"
+        ]
+    ],
+    %% A bare URL is a link to another site too.
+    File = write(Config, ~"bare.md", ~"See https://x.y/a and [r].\n\n[r]: /ref\n"),
+    ?assertEqual(
+        ~"<p>See <a href=\"https://x.y/a\">https://x.y/a</a> and <a href=\"/ref\" az-navigate>r</a>.</p>",
+        arizona_markdown:html(File, #{link_attrs => [az_navigate]})
+    ).
+
+unknown_options_raise(Config) when is_list(Config) ->
+    File = write(Config, ~"opts.md", ~"x\n"),
+    [
+        ?assertError(
+            {arizona_markdown, File, {unknown_option, link_attr}},
+            arizona_markdown:Function(File, #{link_attr => [az_navigate]})
+        )
+     || Function <- [html, load]
+    ],
+    ?assertMatch(
+        #{general := [_ | _]},
+        arizona_markdown:format_error({arizona_markdown, File, {unknown_option, x}}, [])
+    ).
+
+%% The loader of a collection, with options.
+link_attrs_reach_a_static_site(Config) when is_list(Config) ->
+    Src = path(Config, ~"linked"),
+    ok = file:make_dir(Src),
+    _ = write(Config, ~"linked/a.md", ~"---\ntitle: A\n---\n[b](/b/)\n"),
+    Load = fun(File) -> arizona_markdown:load(File, #{link_attrs => [az_navigate]}) end,
+    {[Out], []} = arizona_static:generate(path(Config, ~"linked_site"), [
+        {arizona_markdown_page, #{dir => Src, match => ~"*.md", load => Load}}
+    ]),
+    {ok, Html} = file:read_file(Out),
+    ?assertMatch({_, _}, binary:match(Html, ~"<a href=\"/b/\" az-navigate>b</a>")).
 
 %% --------------------------------------------------------------------
 %% Helpers
