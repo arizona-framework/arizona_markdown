@@ -13,6 +13,7 @@
 -export([native_file_names_are_found/1]).
 -export([literal_paths_keep_their_bytes/1]).
 -export([literal_options_are_converted_too/1]).
+-export([bad_options_are_compile_errors/1]).
 
 %% Called in a peer node.
 -export([compile/4]).
@@ -31,7 +32,8 @@ groups() ->
             bad_files_are_compile_errors,
             native_file_names_are_found,
             literal_paths_keep_their_bytes,
-            literal_options_are_converted_too
+            literal_options_are_converted_too,
+            bad_options_are_compile_errors
         ]}
     ].
 
@@ -240,6 +242,30 @@ literal_options_are_converted_too(Config) when is_list(Config) ->
     Check(Mod),
     %% Options known only at run time leave the call, path and all, for run time.
     ?assertError({arizona_markdown, "a.md", {read, enoent}}, Mod:later(#{})).
+
+bad_options_are_compile_errors(Config) when is_list(Config) ->
+    Dir = dir(Config, ~"bad_options"),
+    _ = write(Dir, ~"a.md", ~"x\n"),
+    Body = page([
+        ~"a() -> arizona_markdown:html(\"a.md\", #{link_attrs => az_navigate}).\n",
+        ~"b() -> arizona_markdown:load(\"a.md\", []).\n",
+        ~"render(Bindings) -> ?html({main, [{id, ?get(id)}], []}).\n"
+    ]),
+    ?assertMatch(
+        {error,
+            [
+                {_, [
+                    {
+                        {7, _},
+                        arizona_markdown_transform,
+                        {arizona_markdown, _, {bad_link_attrs, az_navigate}}
+                    },
+                    {{8, _}, arizona_markdown_transform, {arizona_markdown, _, {bad_options, []}}}
+                ]}
+            ],
+            []},
+        compile(Dir, md_bad_options, Body, [])
+    ).
 
 %% --------------------------------------------------------------------
 %% Helpers

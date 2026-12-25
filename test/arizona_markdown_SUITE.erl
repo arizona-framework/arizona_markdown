@@ -25,7 +25,8 @@
 -export([markdown_errors_name_the_file/1]).
 -export([content_updates_in_a_live_page/1]).
 -export([link_attrs_mark_links_to_other_pages/1]).
--export([unknown_options_raise/1]).
+-export([bad_options_raise/1]).
+-export([a_links_own_attributes_stay/1]).
 -export([link_attrs_reach_a_static_site/1]).
 
 all() ->
@@ -55,7 +56,8 @@ groups() ->
             markdown_errors_name_the_file,
             content_updates_in_a_live_page,
             link_attrs_mark_links_to_other_pages,
-            unknown_options_raise,
+            bad_options_raise,
+            a_links_own_attributes_stay,
             link_attrs_reach_a_static_site
         ]}
     ].
@@ -471,18 +473,53 @@ link_attrs_mark_links_to_other_pages(Config) when is_list(Config) ->
         arizona_markdown:html(File, #{link_attrs => [az_navigate]})
     ).
 
-unknown_options_raise(Config) when is_list(Config) ->
-    File = write(Config, ~"opts.md", ~"x\n"),
+%% Raised with the file whether or not it holds a link to put them on.
+bad_options_raise(Config) when is_list(Config) ->
+    File = write(Config, ~"opts.md", ~"no link\n"),
     [
-        ?assertError(
-            {arizona_markdown, File, {unknown_option, link_attr}},
-            arizona_markdown:Function(File, #{link_attr => [az_navigate]})
-        )
-     || Function <- [html, load]
-    ],
-    ?assertMatch(
-        #{general := [_ | _]},
-        arizona_markdown:format_error({arizona_markdown, File, {unknown_option, x}}, [])
+        begin
+            [
+                ?assertError(
+                    {arizona_markdown, File, Reason}, arizona_markdown:Function(File, Opts), Opts
+                )
+             || Function <- [html, load]
+            ],
+            ?assertMatch(
+                #{general := [_ | _]},
+                arizona_markdown:format_error({arizona_markdown, File, Reason}, [])
+            )
+        end
+     || {Opts, Reason} <:- [
+            {[], {bad_options, []}},
+            {#{link_attr => [x]}, {unknown_option, link_attr}},
+            {#{link_attrs => [x], y => 1}, {unknown_option, y}},
+            {#{link_attrs => az_navigate}, {bad_link_attrs, az_navigate}},
+            {#{link_attrs => [a_b, ~"A-b"]}, {repeated_link_attr, ~"a-b"}}
+            | [
+                {#{link_attrs => [Attr]}, {bad_link_attr, Attr}}
+             || Attr <- [
+                    1,
+                    {x},
+                    {x, 1},
+                    {x, false},
+                    {x, <<233>>},
+                    {az_click, [1, 2]},
+                    ~"",
+                    ~"a>b",
+                    ~"a b",
+                    ~"a=b",
+                    <<233>>,
+                    {1, ~"x"}
+                ]
+            ]
+        ]
+    ].
+
+a_links_own_attributes_stay(Config) when is_list(Config) ->
+    File = write(Config, ~"own.md", ~"[a](/b \"t\") [c](/d)\n"),
+    ?assertEqual(
+        ~"<p><a href=\"/b\" title=\"t\">a</a> <a href=\"/d\" title=\"n\">c</a></p>",
+        arizona_markdown:html(File, #{link_attrs => [{title, ~"n"}, {~"HREF", ~"/z"}]})
     ).
 
 %% The loader of a collection, with options.

@@ -91,7 +91,8 @@ load => fun(File) ->
 end
 ```
 
-Links to a `#fragment` or to another site are left as they are.
+Links to a `#fragment` or to another site are left as they are. `arizona_markdown:html/2` and
+`?markdown(File, Opts)` take the same option.
 
 ## One file in a template
 
@@ -116,8 +117,10 @@ the file need not ship with the release:
 {article, [], [?markdown(~"priv/pages/about.md")]}
 ```
 
-So are `arizona_markdown:html/1`, `props/1` and `load/1` called with a literal path in a module
-including the header. The path is looked up as `-include` looks up a file: beside the source,
+So are `?markdown(File, Opts)`, and `arizona_markdown:html/1,2`, `props/1` and `load/1,2`, called
+with a literal path, and literal options, in a module including the header. With options known only
+at run time the whole call waits for run time, where a relative path starts at the working
+directory. The path is looked up as `-include` looks up a file: beside the source,
 then in the include path, which under rebar3 has the application's directory with its `priv`. A
 missing file, or front matter that cannot be read, is a compile error at the call.
 
