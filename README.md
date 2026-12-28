@@ -8,7 +8,7 @@ It parses with [markdownz](https://github.com/zotonic/markdownz), in plain Erlan
 ## Requirements
 
 - Erlang/OTP 28 or newer
-- [Arizona](https://github.com/arizona-framework/arizona), its `main` branch for static collections
+- [Arizona](https://github.com/arizona-framework/arizona) 0.5 or newer
 
 ## Installation
 
@@ -16,8 +16,8 @@ Depend on both Arizona and this package:
 
 ```erlang
 {deps, [
-    {arizona, {git, "https://github.com/arizona-framework/arizona.git", {branch, "main"}}},
-    {arizona_markdown, {git, "https://github.com/arizona-framework/arizona_markdown.git", {branch, "main"}}}
+    {arizona, "0.5.0"},
+    {arizona_markdown, "0.1.0"}
 ]}.
 ```
 
