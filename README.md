@@ -16,8 +16,8 @@ Depend on both Arizona and this package:
 
 ```erlang
 {deps, [
-    {arizona, "0.5.0"},
-    {arizona_markdown, "0.1.0"}
+    arizona,
+    arizona_markdown
 ]}.
 ```
 
