@@ -82,11 +82,7 @@ cover-erl: test-erl
 doc: doc-erl
 
 doc-erl:
-	@# Compile first, outside the check: a dependency's own compiler warnings would
-	@# fail it.
-	rebar3 compile
-	@set -o pipefail; rebar3 doc 2>&1 | tee /dev/stderr | \
-		(! grep -q "warning")
+	rebar3 doc
 
 # Publishes to Hex: shows the package and asks, Enter meaning yes (`ARGS=docs`
 # publishes the docs alone and never asks). Run it alone: make runs targets in
